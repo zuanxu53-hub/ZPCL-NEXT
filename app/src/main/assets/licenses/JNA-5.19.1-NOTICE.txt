@@ -1,0 +1,11 @@
+Java Native Access (JNA) 5.19.1
+
+The Android arm64 native library in this application is extracted unchanged from the official Maven Central artifact:
+https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.aar
+
+Source AAR SHA-256: b57125cb7d16253f0d65a80f7d3a4c3664effa711b8bdbb7f87fb572ce1624ed
+Extracted jni/arm64-v8a/libjnidispatch.so SHA-256: abc26e994517bcaa3309acdb0a27373864086c7569c89d3087b8626fada9ef06
+
+Per the official Maven POM, JNA is licensed under Apache-2.0 OR LGPL-2.1-or-later. The complete license texts are available in the JNA 5.19.1 source distribution and upstream repository:
+https://github.com/java-native-access/jna/tree/5.19.1
+https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1-sources.jar

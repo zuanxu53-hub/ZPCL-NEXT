@@ -1,0 +1,115 @@
+{
+  "format": 1,
+  "scope": "Minecraft Java 1.20.1 / Android arm64-v8a；仅审计，非可安装清单",
+  "packageAllowlist": [],
+  "mojang": {
+    "id": "1.20.1", "java": 17, "lwjgl": "3.3.1",
+    "manifest": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+    "metadata": "https://piston-meta.mojang.com/v1/packages/b5489b3b37d583dd6d6e6c4b8db4e02784b01efb/1.20.1.json",
+    "size": 35038, "sha1": "b5489b3b37d583dd6d6e6c4b8db4e02784b01efb", "sha256": "c7d18e131f8d5d450eb712c2b8cbc94b54d46f0973d828c230b4eff0d2f49f22",
+    "javaModules": ["lwjgl", "lwjgl-glfw", "lwjgl-jemalloc", "lwjgl-openal", "lwjgl-opengl", "lwjgl-stb", "lwjgl-tinyfd"],
+    "desktopClassifiers": ["natives-linux", "natives-macos", "natives-macos-arm64", "natives-windows", "natives-windows-arm64", "natives-windows-x86"]
+  },
+  "pojav": {
+    "repo": "https://github.com/PojavLauncherTeam/PojavLauncher",
+    "commit": "b12ad048157b3aa255d078c235dd4571e1900309", "tree": "7b41e42da0250cf19c30a039acad0a418cfb8962",
+    "archive": "https://codeload.github.com/PojavLauncherTeam/PojavLauncher/tar.gz/b12ad048157b3aa255d078c235dd4571e1900309",
+    "glfwModuleTree": "fd9872ce552cdbf69f1dee4a2c363c67f79deafe",
+    "glfwJavaTree": "69bd4ebb2053325d52d16cd0f246f5c7b7dc77b9",
+    "sourceBlobs": {
+      "LICENSE": "0a041280bd00a9d068f503b8ee7ce35214bd24a1",
+      "README.md": "961dd9de685ee5f6873680a94166e48127a47924",
+      ".github/workflows/android.yml": "e8d9c4609ebb259616c3537b41a193306389a615",
+      "jre_lwjgl3glfw/build.gradle": "cb3003a00cc0193ec1e7759f8a0b8eea2e0692fd",
+      "jre_lwjgl3glfw/src/main/java/org/lwjgl/glfw/GLFW.java": "32eee857fe1139543288f7cede3ddce24aacc144",
+      "jre_lwjgl3glfw/src/main/java/org/lwjgl/glfw/CallbackBridge.java": "88263d02c9e032457103f9ea4bc97d7c4653032e",
+      "jre_lwjgl3glfw/src/main/java/org/lwjgl/opengl/PojavRendererInit.java": "8a74020a7299572ad45afa042673dd9c755d1c60",
+      "app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/Tools.java": "5c7f54b46eb78e44565a1fc6700edff2ef6ca590",
+      "app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/MinecraftDownloader.java": "6b49703afed6edad5cdcfbe8c62832fe6beb7fd3",
+      "app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/utils/JREUtils.java": "4d44644d63188085505c16d55d925ad3e6ac867a",
+      "app_pojavlauncher/src/main/jni/Android.mk": "0763db163b37c571e2868f9d5859d5817816ede7",
+      "app_pojavlauncher/src/main/jni/egl_bridge.c": "b1d56b8f0646652fae99b2c56c5ddfac8068e6a3",
+      "app_pojavlauncher/src/main/jni/input_bridge_v3.c": "27a743c846d5fa7b26113861d776a6542ba5cd2d",
+      "app_pojavlauncher/src/main/jni/jvm_hooks/lwjgl_dlopen_hook.c": "c9af60513b96f67650e93941378b01d51d452d90"
+    },
+    "glfwBuildInputs": {
+      "jsr305.jar": "59222d9ca5e5654f5dcf6680783d0e265baa848f",
+      "lwjgl.jar": "fa972c65a02c96feb7dc37664eb91ff9224686d8",
+      "lwjgl-freetype.jar": "2b65c416b19a7b0b34293298ff25529ee4c66e64",
+      "lwjgl-glfw.jar": "0cf35520bde3ccbde5341ada8f13cda5f6544487",
+      "lwjgl-jemalloc.jar": "9b2bbcdb95ed5c15b5046cf524bc63e9bdc28685",
+      "lwjgl-lwjglx.jar": "f2589d73699cf726aba980b522250a753bfb4595",
+      "lwjgl-nanovg.jar": "1b30eef26d6eb01d12236d2e72b50fdeaf8cd436",
+      "lwjgl-openal.jar": "e0cad3a6eb218861a63d9572efe83f10ce4aa3cf",
+      "lwjgl-opengl.jar": "df83c5aa93aa8d30d6f0e2c6b60a37cbf27a3cfc",
+      "lwjgl-stb.jar": "f9bc3d2314f61916185e7c7f261910c68a66b2e6",
+      "lwjgl-tinyfd.jar": "31a3ba0eff32c61ea1e123e7c2a2b6b2a79a0e82"
+    },
+    "jar": {
+      "path": "app_pojavlauncher/src/main/assets/components/lwjgl3/lwjgl-glfw-classes.jar",
+      "size": 2940058, "blob": "9d64762f2dc74583768a5009adc9a93610683af7", "sha256": "1bf89a90cbcc0bb4bd07511afc92e8345ff221d2a7ab1a04f2fcbc1bd09a3ffd",
+      "componentVersion": "98947f23d338012c5869dc13de31cb39dadba333", "versionBlob": "66dd97613fc619c83128b5d1eeb2e38606a47c84",
+      "rawNativeSha1": {
+        "liblwjgl.so": "c601f5d615111232945e528ebb4f35bebf466c89", "liblwjgl_opengl.so": "3d43e8f55e55f06282336f576df793440630b984",
+        "liblwjgl_stb.so": "2a9c663fbe4e319d02f402939555c7fd4c9491de", "liblwjgl_tinyfd.so": "04d54f68c1c1e323548a2c439f803f37684ba8a4",
+        "libopenal.so": "9dc0c069ec33b365c210230ccd2e4e54d8a86827", "libfreetype.so": "bea1d25fb44b7d974d95dd33cf1f9f491bde858e",
+        "liblwjgl_nanovg.so": "ae8877169bb6801b97dad407ac28c2e6336bc851", "libglfw.so": "c5abe6c2def4c0341155db6d247558a1fc5c183b"
+      }
+    },
+    "arm64Dir": "app_pojavlauncher/src/main/jniLibs/arm64-v8a/",
+    "nativeTableColumns": ["gitBlobSha1", "rawSha256", "size"],
+    "nativeTable": {
+      "liblwjgl.so": ["db7926eee2f63f33a450924ea378bd9f07ab502b", "7cd38e1550505f47a941476a8ba8be0e2341822d1d66309fc7c8afb8b6ab5c37", 495456],
+      "liblwjgl_opengl.so": ["42affb58044fd819f8ca69b8480fd9690580769e", "2e5b83ed440507a928306f955db73d48261a33d55f131d665df329ecb7b664e7", 360280],
+      "liblwjgl_stb.so": ["f5b7636dd90c8754509cbd6314e6238de3bb27f1", "fbc9fb88310268f14150734a360c4e1839bd2bf81245d67b2bd4b38e63f43c46", 347408],
+      "liblwjgl_tinyfd.so": ["4cd5dad05a3b812c2afe483ea749ab35f3864a33", "0da99be886e3b7f22f36616ea3425a512cf5ebdeceb40ff250ef1efb427d7f43", 81912],
+      "liblwjgl_nanovg.so": ["e882a7ecc4915288bb2067f2daf06bd11c33b288", "c599b785f8d871635a53c17efdf0c3e47a7135af4bf79f1a58fc82d319ab346c", 351376],
+      "libfreetype.so": ["4b463d9f4e1604d2f8207ca13f2736f0afdaa379", "9caeec136f7b997423b38b857918bc5b27d421e5410d63d3bcb6447a252d9406", 706136],
+      "libopenal.so": ["f66c4ff7ba68608473caf12a88689fe989e6716c", "2d218342fd1cb08080d708a8a4104b69cfc1209b47773bf41e9bb9126cb9ef8e", 15914936],
+      "libgl4es_114.so": ["53e795282115fec813628d3d19cbe54b2a69cb02", "3dbcc87baae1436f2affb923eda053d7e256f0aa032654452e2b2092566f6b24", 2649480],
+      "libjnidispatch.so": ["b58816595f4289e44a8e9b94d1e466efbf172dbb", "95fd6129757ceae73472b014c0c7e23a27a193adc4c355693706998aa4757be8", 168176]
+    }
+  },
+  "sourceLeads": {
+    "lwjgl": {
+      "repo": "https://github.com/PojavLauncherTeam/lwjgl3",
+      "introducingPojavCommit": "d8f0c27e7e15c6d05d7c6752600bc91a8d5c33f9",
+      "family": "实测输入 Manifest：lwjgl.jar 及 8 个其他 LWJGL 绑定/兼容模块为 3.3.3-snapshot；lwjgl-jemalloc.jar 为 3.2.3 build 13，jsr305.jar 为 3.0.2。不是一套 Maven 3.3.1，也不是全部 3.3.3。",
+      "observedFork333": "39272d4d0ca119379024e3ca7207699fd3fce237",
+      "observedFork331": "b306ad9d1a600fbde51a7a510c1665142a47d946",
+      "limits": "README 指定 fork 而非构建 SHA。JNI 动态加载钩子的 3.3.1 链接仅为函数参考。BSD-3-Clause 适用 LWJGL 本身；主仓 README 明列另一个输入 LWJGLX 许可未知。fork 的 ci_build_android.bash 使用 Android API 21、libffi 3.4.6、FreeType 2.13.2、关闭 jemalloc，OpenAL 来自主仓浮动分支；不能据此认定已存原生库均由该 fork 顶端生成。"
+    },
+    "openal": {
+      "evidence": "预编译 ELF 的 ALC 初始化字符串紧邻 112a0fc / fix64，版本字符串为 1.1 ALSOFT 1.20.1。这里的版本是 OpenAL Soft，与 Minecraft 版本号无关。Android NDK 标识 r21d；DT_NEEDED 包括 libOpenSLES.so。",
+      "introducingPojavCommit": "00fec7364b13ea0588bc08c7ba8eb9ae38dcfb88",
+      "sourceCandidate": "https://github.com/kcat/openal-soft/commit/112a0fcdc7b288fbed45bebd455a853e32b132f2",
+      "sourceTree": "7407030a900a14c643565940d32b358ff6d71dd7",
+      "archive": "https://codeload.github.com/kcat/openal-soft/tar.gz/112a0fcdc7b288fbed45bebd455a853e32b132f2",
+      "limits": "Pojav 的 00fec736 明确称 kcat 的 OpenAL；旧路径同一 Git blob 与内嵌的短哈希指向此源码候选。Android 构建脚本指定 API 21 和 arm64-v8a；COPYING 为 GNU Library GPL v2，alc/alc.cpp 标注 v2 或更高，另有 BSD-3Clause。当前 NDK 的独立源码构建不是 r21d 历史二进制的逐字节重现。"
+    },
+    "gl4es": {
+      "repo": "https://github.com/PojavLauncherTeam/gl4es",
+      "binaryUpdatePojavCommit": "3912db6e219ba671e7da0a949053d8fc428eb320",
+      "limits": "README 为 GL4ES 指向 MIT；1.17+ 黑屏修复对应的是主仓二进制更换，提交说明没有 GL4ES 源修订。1.1.4 文件名、根许可均不是二进制构建证明。"
+    },
+    "ltw": {
+      "repo": "https://github.com/PojavLauncherTeam/LTW", "tag": "7703f1c", "commit": "7703f1c29a1fd7f151484c38fb7563bb79ca8ccb", "tree": "089ace92ef2f71a5551659fe947bab9532139ac2",
+      "archive": "https://codeload.github.com/PojavLauncherTeam/LTW/tar.gz/7703f1c29a1fd7f151484c38fb7563bb79ca8ccb", "ndk": "25.2.9519653",
+      "limits": "主仓 CI 指向 LTW 的 releases/latest/download/ltw-release.aar，不是不可变输入。这里独立固定 CI 所指官方项目的发布源修订，不宣称它就是某历史 APK 内的版本。根 LICENSE 与 license_notice.c 为 LGPL-3.0；Mesa 等内含来源仍须保留自己的许可与声明。"
+    }
+  },
+  "researchBuilds": {
+    "scope": "两套不同绝对路径的干净工作目录；Windows SDK NDK 25.2.9519653 / Android API 21 / arm64-v8a。均不属于 APK 白名单，不是历史预编译件，未验证音频/图形设备。",
+    "ltw": {"name": "libltw.so", "sha256": "80222eeec1698b199206dd779e5a008f7902392d89660432e79d83d013fccca3", "size": 1633536, "needed": ["liblog.so", "libEGL.so", "libc.so", "libm.so", "libdl.so"], "loadAlign": 16384,
+      "recipe": "build_ltw.py；仅将 license_notice.c 中的本地编译时钟改为真实上游修订，保留全部版权、许可证及 LGPL 声明。16 KiB 段对齐；最终 llvm-strip 移除因调试路径变化的 GNU build-id，改以完整文件 SHA-256 标识。"},
+    "openal": {"name": "libopenal.so", "sha256": "8f3a1d1d7a36133e902ab6c911666f02f5bd5f5c83837f67c21ffa6b6b3aa78f", "size": 1469456, "needed": ["libOpenSLES.so", "libdl.so", "liblog.so", "libm.so", "libc.so"], "loadAlign": 16384,
+      "recipe": "build_openal.py；CMake 3.22.1，OpenSL 必需，跳过示例、工具和可选嵌入 HRTF，关闭自动 Git 探测，不冒充 fix64 历史二进制。16 KiB 段对齐；最终 llvm-strip 移除因调试路径变化的 GNU build-id。"}
+  },
+  "blockers": [
+    "LWJGL：固定胖 JAR 包含 LWJGLX 与多套输入，尚无完整的逐组件再分发/重建依据。",
+    "ABI：必须解释 JAR 内七个 arm64 本机库 SHA-1 与同提交 ELF 的差异，或用同一锁定源成套重建。SHA 不同不等于已证明二进制不兼容。",
+    "GLFW：自定义 JVM 类加载 libpojavexec.so 的 JNI/导出符号，不是复制桌面 libglfw.so。需证明当前桥与窗口/输入/交换缓冲的游戏侧契约匹配。",
+    "OpenAL/渲染：可追踪 ELF 不等于经过 Android 真机音频、GLES 驱动和 Java 17 联测；历史 ELF 中存在 4 KiB PT_LOAD。",
+    "启动：原版 org.lwjgl Java JAR 必须从传给游戏的类路径中排除或完全替换，桌面分类器不能入包；JNA Android 分派是另一个独立依赖。"
+  ]
+}

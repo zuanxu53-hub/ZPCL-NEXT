@@ -1,0 +1,17 @@
+ZPCL-Next-Lab / Android ARM64 Java 17 运行时
+
+本组件基于 OpenJDK。版权所有：Oracle 和/或其关联公司，以及各源文件标示的其他贡献者；Android 派生修改见 PojavLauncherTeam/mobile。OpenJDK 采用 GNU GPL 第 2 版。Classpath Exception 仅适用于文件头明确指定的文件；ASSEMBLY_EXCEPTION 及第三方许可见运行时 legal/，并非整个组件或启动器的一次性豁免。软件不附带保证。
+
+本组件使用 FreeType 2.10.0。Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved. 本分发选择 FreeType 提供的 GNU GPLv2 选项，与 OpenJDK 一同提供相应源码。BDF/PCF、gzip/zlib 等独立声明在 legal/nextlab/ 内原样保留。CUPS 2.2.4 仅作构建头文件；并未随包提供 libcups.so。
+
+Android 发布：https://github.com/PojavLauncherTeam/android-openjdk-build-multiarch/releases/tag/jre17-ec28559
+GitHub release 50669218，ARM64 资产 46064961，文件 jre17-arm64-20210825-release.tar.xz，38065004 字节。原包 SHA-256：c64583ac2e0ec8857e43456fa9adcf482c6a8e454a7133173bf15692d2478b8d（自行校验；上游没有发布签名或 SHA-256 字段）。
+Android 派生源码：https://github.com/PojavLauncherTeam/mobile/tree/ec285598849a27f681ea6269342cf03cf382eb56
+上游 OpenJDK 基线：https://github.com/openjdk/mobile/tree/82234f890786d49c49cf4ecbcb09c47bd9bea7ed
+构建配置与脚本：https://github.com/PojavLauncherTeam/android-openjdk-build-multiarch/tree/b7f85b9399ac66a795ac9aa78a46a002be47388f
+FreeType 源码：https://github.com/freetype/freetype/tree/fbbcf50367403a6316a013b51690071198962920
+CUPS 头文件源码：https://github.com/apple/cups/tree/070e33a4c9dfdb21638de0fedb2904391c30d070
+
+Next Lab 改的是打包方式，不修改原始 JVM、JLI、模块映像或其他 .so 的字节。省略 man、编译符号/工具及上游 jre_override 的全部 Lucida 字体、索引和 fontconfig 覆盖；包内法律文件的安全相对符号链接展开为原文副本。没有捆绑字体的授权声明，也不保证 AWT 字体或桌面游戏可用。
+
+仅附 GitHub 链接不是本分发者的源码要约。公开分发二进制时，分发者须在 APK 同一下载处提供完整对应源码与编译/安装脚本，或按 GPLv2 §3 采用真正可履行的其他方式。完整性和脚本再分发授权须在发布前确认；未满足时请仅本地使用或不分发含运行时的 APK。

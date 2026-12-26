@@ -1,0 +1,15 @@
+ZPCL-Next-Lab / 内置 Android ARM64 Java 8、17、21、25
+
+这些组件基于 OpenJDK。版权所有：Oracle 和/或其关联公司，以及各源文件标示的其他贡献者。OpenJDK 采用 GNU GPL 第 2 版；Classpath Exception 仅适用于文件头明确指定的文件。每套运行时自带的 legal/（Java 8 为根目录 LICENSE、ASSEMBLY_EXCEPTION、THIRD_PARTY_README）原样保留，包含 FreeType、zlib、libpng 等第三方组件的许可声明。软件不附带保证。
+
+Android 构建：AngelAuraMC/angelauramc-openjdk-build（Amethyst 启动器使用的构建脚本，Pojav 系）。
+  Java 8  ：release download_jre8，提交 e7d61ed723a5c18446aa6e277050b98170632f17，jre8-android-arm64.tar.xz，SHA-256 9a59124d9791957d55c68be664ab76831f336cf2e1e1cd4414220c6fdbf0e06d
+  Java 17 ：release download_jre17，提交 196da32d80fe96d6967ca1c154f102cff0dfc389，jre17-android-arm64.tar.xz，SHA-256 e162c860fe05ee4a4e4af7606437419879f6c748386a7b09fa77d10db6a64091
+  Java 21 ：release download_jre21，提交 e7d61ed723a5c18446aa6e277050b98170632f17，jre21-android-arm64.tar.xz，SHA-256 8d41ec401ee59f7722df60ed991f81ad146e130452804bfdd8a05d3436f7bbfe
+  Java 25 ：release download_jre25，提交 e7d61ed723a5c18446aa6e277050b98170632f17，jre25-android-arm64.tar.xz，SHA-256 d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37
+  发布页：https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases
+  构建脚本：https://github.com/AngelAuraMC/angelauramc-openjdk-build （脚本仓库未声明许可证，本项目不再分发脚本本身）
+
+Next Lab 只改打包方式：不修改任何 JVM、JLI、模块映像或 .so 的字节；省略 man/ 和 macOS 字体配置（fontconfig.Mac OS X.*）；包内相对符号链接展开为原文副本。转换脚本与锁定清单见 native/runtime/prepare_bundled.py、bundled.lock.json。
+
+仅附 GitHub 链接不是本分发者的源码要约。公开分发含运行时的 APK 时，分发者须在同一下载处提供对应的完整 OpenJDK 源码与构建脚本，或按 GPLv2 §3 采用可履行的其他方式；未满足前请仅本地测试使用。

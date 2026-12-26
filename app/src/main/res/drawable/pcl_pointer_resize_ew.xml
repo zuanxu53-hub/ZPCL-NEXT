@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 虚拟鼠标指针（左右调整：横向双箭头，热点在中心 (12, 12)。） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round"
+        android:pathData="M1.5,12 L7,7 V10.5 H17 V7 L22.5,12 L17,17 V13.5 H7 V17 Z" />
+    <path
+        android:fillColor="#FF1370F3"
+        android:pathData="M10.5,11.4 H13.5 V12.6 H10.5 Z" />
+</vector>

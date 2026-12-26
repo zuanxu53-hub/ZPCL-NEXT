@@ -1,0 +1,84 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 陶瓦联机（Terracotta / EasyTier）：虚拟网卡 + 前台服务 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries>
+        <package android:name="com.zpcl.launcher" />
+        <package android:name="com.zpcl.launcher.debug" />
+    </queries>
+    <application android:usesCleartextTraffic="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@style/LabTheme" android:enableOnBackInvokedCallback="true"
+        android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules" android:supportsRtl="true">
+        <activity android:name=".VersionDirectoryActivity" android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" />
+        <activity android:name=".EngineActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <activity android:name=".PojavGraphicsProbeActivity" android:exported="false" android:process=":graphicscheck" />
+        <service android:name=".GameJvmService" android:exported="false" android:process=":game" />
+        <!-- 游戏页：JVM 一个进程只能建一次，所以仍在一次性 :game 进程；
+             但和启动器同一个任务栈（同 ZL），最近任务里只有一张卡片，退出游戏直接回到启动器。 -->
+        <activity android:name=".RustLaunchActivity" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <activity android:name=".RustPrepareActivity" android:exported="false" android:process=":rustprepare"
+            android:theme="@style/RustPrepareTheme"
+            android:stateNotNeeded="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
+            <meta-data android:name="android.app.lib_name" android:value="sunrise_android" />
+            <meta-data android:name="android.app.func_name" android:value="starling_on_create" />
+        </activity>
+        <activity android:name=".RustGameActivity" android:exported="false" android:process=":rustgame"
+            android:screenOrientation="sensorLandscape" android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
+            <meta-data android:name="android.app.lib_name" android:value="sunrise_android" />
+            <meta-data android:name="android.app.func_name" android:value="starling_on_create" />
+        </activity>
+        <activity android:name=".GameActivity" android:exported="false" android:process=":game"
+            android:screenOrientation="sensorLandscape" android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:windowSoftInputMode="adjustNothing|stateHidden" />
+        <!-- 控件编辑器：主进程；游戏页（:game）回到前台时重新读布局文件 -->
+        <activity android:name=".controls.ControlEditorActivity" android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+        <!-- 游戏里打开的控件编辑器：透明窗口盖在游戏上，背景就是游戏画面。
+             与游戏同在 :game 进程，返回时游戏页直接读新布局；透明窗口不设方向（跟随游戏横屏，避开 Android 8.0 的限制）。 -->
+        <activity android:name=".controls.ControlEditorOverlayActivity" android:exported="false" android:process=":game"
+            android:theme="@style/ControlEditorOverlay"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- 陶瓦联机 VPN：和联机页同在主进程 -->
+        <service android:name=".terracotta.TerracottaVPNService" android:exported="true"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_TYPE"
+                android:value="Terracotta multiplayer: keeps the EasyTier VPN tunnel alive for LAN game sessions" />
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+        <!-- 系统「文件」应用侧栏的 ZPCL 入口：只有持 MANAGE_DOCUMENTS 的系统文档界面能调用 -->
+        <provider android:name=".GameFilesProvider" android:authorities="${applicationId}.files"
+            android:exported="true" android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.provider.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

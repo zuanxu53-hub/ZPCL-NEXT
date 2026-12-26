@@ -1,0 +1,12 @@
+{
+  "source": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.aar",
+  "sourceSha256": "b57125cb7d16253f0d65a80f7d3a4c3664effa711b8bdbb7f87fb572ce1624ed",
+  "sourceLicense": "Apache-2.0 OR LGPL-2.1-or-later (per official Maven POM)",
+  "gameArtifact": "https://libraries.minecraft.net/net/java/dev/jna/jna/5.19.1-mojang/jna-5.19.1-mojang.jar",
+  "nativePath": "jni/arm64-v8a/libjnidispatch.so",
+  "nativeSize": 176520,
+  "nativeSha256": "abc26e994517bcaa3309acdb0a27373864086c7569c89d3087b8626fada9ef06",
+  "nativeElf": "ELF64 AArch64; Android libc.so/libdl.so/libm.so; PT_LOAD alignment 0x4000",
+  "runtimeReportedVersion": "7.0.4",
+  "componentRevision": "jna-5.19.1-mojang-android-arm64-1"
+}

@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "scope": "Minecraft Java 26.3 起（LWJGL 3.4.3 + SDL3）/ Android arm64-v8a；由 build_lwjgl34.py 从官方源码构建",
+  "toolchain": { "ndk": "27.3.13750724", "api": 26, "jdk": "Microsoft OpenJDK 25.0.3（只取 include/jni.h）", "pageSize": 16384 },
+  "sources": {
+    "lwjgl3": {
+      "url": "https://github.com/LWJGL/lwjgl3/archive/refs/tags/3.4.3.tar.gz",
+      "sha256": "039b5c4b9ef1927d56f6e63909ef3cbfba130d9f0294af37440d831048d2e724",
+      "license": "BSD-3-Clause",
+      "note": "构建前用默认（全部）binding 运行 ant compile-templates generate；org_lwjgl_system_JNI.c 须有 1775 个导出"
+    },
+    "libffi": {
+      "url": "https://github.com/libffi/libffi/releases/download/v3.8.0/libffi-3.8.0.tar.gz",
+      "sha256": "7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4",
+      "license": "MIT",
+      "note": "静态链接进 liblwjgl.so；版本与 LWJGL 3.4.3 自带 ffi.h（3.8.0）一致"
+    },
+    "freetype": {
+      "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.gz",
+      "sha256": "e61b31ab26358b946e767ed7eb7f4bb2e507da1cfefeb7a8861ace7fd5c899a1",
+      "license": "FTL",
+      "note": "Mojang lwjgl-freetype 3.4.3-mojang-2.15.0 用 LWJGL-CI/freetype VER-2-14-3；本构建只含 FreeType 本体，zlib 用系统 libz，不含 harfbuzz/png"
+    },
+    "sdl3": {
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/SDL3-3.4.14.tar.gz",
+      "sha256": "30d4aa2b3037718142b32dffd4e72f917ebb6cc5227150e7bb9c45efb2153aeb",
+      "license": "Zlib",
+      "revision": "release-3.4.14-0-g147a8ee32",
+      "note": "由 build_sdl3.py 构建；关闭 HIDAPI / Camera / 测试 / 示例 / SDL3.jar；Java 侧 org.libsdl.app 由 app 自行实现"
+    },
+    "shaderc": {
+      "url": "https://codeload.github.com/google/shaderc/tar.gz/2c8cae778eec0283b44acbe7ed1a386865d78799",
+      "sha256": "e6d6492a363cdef271e466f67cae3ad0d48f7e748491b8e2fe51424c08e391ad",
+      "license": "Apache-2.0",
+      "note": "提交取自 Mojang lwjgl-shaderc-3.4.3-natives-linux 的 libshaderc.so.git；build_spirv.py 链接 SPIRV-Tools static/reduce archive，并加入 pinned sources 生成的 fuzzer/reducer option objects；导出 LWJGL 3.4.1 SPV$Functions 要求的 55 个符号；无 FCL 二进制再分发"
+    },
+    "glslang": {
+      "url": "https://codeload.github.com/KhronosGroup/glslang/tar.gz/168d452a4f460d24b588fed08477a81c44ee27a1",
+      "sha256": "c167b2474af06cbab93abae8249efaf88fb79a09f30488e2a24d399e4258ce7a",
+      "license": "BSD-3-Clause / BSD-2-Clause / MIT / Apache-2.0（见 glslang LICENSE.txt）",
+      "note": "按 shaderc 该提交 DEPS，放 shaderc/third_party/glslang"
+    },
+    "spirv-tools": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/b707790a898e44038547df54580022fc1cf89c3d",
+      "sha256": "05d8af89737bde57571c48dbd36714c9f520a69623e14de72c3be6b600e277d6",
+      "license": "Apache-2.0",
+      "note": "按 shaderc DEPS，放 shaderc/third_party/spirv-tools"
+    },
+    "spirv-headers": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/29981f65241605e08b0ede4cfeb999fe3b723c6a",
+      "sha256": "232899f1ad4104fb5bc377b94596c7621575eee62ad9a9e8f929b63a7dd8a7ad",
+      "license": "MIT",
+      "note": "按 shaderc DEPS，放 shaderc/third_party/spirv-headers"
+    },
+    "spirv-cross": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/6c09849fe88c48eaed08413aa022aaa136a3a057",
+      "sha256": "b81b9956289950570953738e666a031ca32ff64e4fc925eba89f227c42109518",
+      "license": "Apache-2.0",
+      "note": "提交取自 Mojang lwjgl-spvc-3.4.3-natives-linux 的 libspirv-cross.so.git；由 build_spirv.py 构建 spirv-cross-c-shared，改名 libspirv-cross.so"
+    }
+  },
+  "libs": {
+    "lwjgl343/libfreetype.so":     { "size": 713344, "sha256": "bdf52651fcb36254b468805160607a6c1a93cc3c0a5847018ac8e8c0908b1dc9" },
+    "lwjgl343/liblwjgl.so":        { "size": 481568, "sha256": "c4d8ab181272a76ea59140d1e69351b394820d50ab94b688ec61e3bc4f3428d6" },
+    "lwjgl343/liblwjgl_opengl.so": { "size": 340944, "sha256": "12a841219cb6c05bc1e31a9256680398f81057c71793cd147d418ab575b24106" },
+    "lwjgl343/liblwjgl_stb.so":    { "size": 420488, "sha256": "d8ca6e0cfe8930648a52a94a9e735c72812b120fe53d3d0ab8a5f5489039e246" },
+    "sdl3/libSDL3.so":             { "size": 1888552, "sha256": "5f259bb02a68f4a70b15760c327e2c3e64a6f031b3a594277962462e42d16890" },
+    "spirv/libshaderc.so":         { "size": 9271512, "sha256": "91a0296e0878bdc9e90d2bfdf728bbc1d576d6554104321a0c6dc91d8cdb0a5d" },
+    "spirv/libspirv-cross.so":     { "size": 3347704, "sha256": "2263e472ec91e3beefb191d191c80f6cfc20fa2fd8091a1688aeb04ef488a81b" }
+  },
+  "verified": [
+    "JNI 导出与 Mojang natives-linux 3.4.3 逐符号比对：liblwjgl 只缺 8 个 JAWT（桌面 AWT，安卓无），opengl 2270、stb 224 完全一致",
+    "libSDL3.so：两次独立构建逐字节一致；导出 SDL_ API 1269 个，与 Mojang natives-linux 只差 SDL_DYNAPI_entry（Linux 动态 API 覆盖入口，不影响调用）",
+    "libshaderc.so：shaderc_* 45 个；LWJGL 3.4.1 SPV$Functions 所需 SPIRV-Tools 导出 55/55，构建后由 verify_shaderc_symbols.py 自动核对",
+    "SPV API 来自本文件 pinned 的 SPIRV-Tools static/reduce 源码与真实 fuzzer/reducer options 对象，无空桩",
+    "shaderc / SPIRV-Cross 只依赖 libc/libm/libdl；shaderc 所有 PT_LOAD 均按 0x4000 对齐", 
+    "全部 PT_LOAD 对齐 0x4000"
+  ]
+}

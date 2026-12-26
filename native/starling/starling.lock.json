@@ -1,0 +1,20 @@
+{
+  "url": "https://github.com/starling-client/starling/releases/download/v0.9.3/starling-0.9.3-arm64-v8a.apk",
+  "sha256": "e0c75d72345c82e03b412dd7cb60d5faee79915ddc4b6b6e08260ec544df6cb8",
+  "source": "https://github.com/starling-client/starling/tree/v0.9.3",
+  "files": {
+    "assets/lowbudget.zip": "c69eba59cd4e01af0172a8eb0abe0402727e502e6c5e3b73b57b4c55191d204a",
+    "assets/prepare-kit.zip": "6bc8230ece2f0b30680e23f215e114de947fae83393e6633ab70e86a2b5caafc",
+    "assets/StarlingVisuals.zip": "a8a07217988989ef3a6356e7b963394814e01bb4c4364a348bd4b21aff980cac",
+    "lib/arm64-v8a/libemutls.so": "17a48ccd54049ec4c1bf8f72b50becfd6d3e2aa38741ba956bd43c1a977797ee",
+    "lib/arm64-v8a/libjei.so": "21f43b7d27d6238762a3b6d62d2b7d68b73d2c58880f8f92431d5b95755b6bca",
+    "lib/arm64-v8a/libmod_api.so": "ce66077f63c6add78eb67fc1f883a1b59d1a4737d5e94f6547bb402d86774cdc",
+    "lib/arm64-v8a/libmod_vocab.so": "5b869a767516562673343ac352fd14a0f67e1b0b81a4ab56810b4a696cdd9f48",
+    "lib/arm64-v8a/libstarling_java.so": "3c9bdd73c15a93771bfac9a9bd3c8b3734b59d4fb9e6892620670167c45b8394",
+    "lib/arm64-v8a/libstarling_javac.so": "0d7bf8f2452384e1518c831676c94f72649a5d01c0dfcd5e3ff9a960dc87e62f",
+    "lib/arm64-v8a/libsunrise_android.so": "a8df91177c39283e3b2e90f428eee4754badbd8ce1a462f056b569b807b968cf",
+    "lib/arm64-v8a/libsunrise_core.so": "23dce0239d2c0b6337a94593f901af3e351eb960a9d6b05b50eef2b57e314c4f",
+    "lib/arm64-v8a/libsunrise_mod_host.so": "3ef4aac055527112b824e6dca9385d7ff2aab4be331e929eac5aa7b99bf1edc6",
+    "lib/arm64-v8a/libsunrise_mod_runtime.so": "c4d9549b17ecfcedd4d368e6a1448a02d31dbe7f01e33df4ae1a6b6d7316b8c4"
+  }
+}

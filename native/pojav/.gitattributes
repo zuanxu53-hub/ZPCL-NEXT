@@ -1,0 +1,2 @@
+upstream/** -text
+*.lock text eol=lf

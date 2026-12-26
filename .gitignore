@@ -1,0 +1,28 @@
+.gradle/
+.kotlin/
+.idea/
+.local-tmp/
+.tooling/
+.cxx/
+**/build/
+**/target/
+local.properties
+*.iml
+*.jks
+*.keystore
+# 微软正版登录的客户端 ID（构建期注入，仓库不内置）
+.oauth_client_id.txt
+/artifacts/
+**/__pycache__/
+*.pyc
+native/lwjgl34/.w/
+native/lwjgl34/out/
+
+# Local inspection files and experimental binaries
+/scratch/
+
+/.vscode/
+/ZPCL-Next-Lab.code-workspace
+/native/starling/lib/
+/native/lwjgl34/libs/
+/native/starling/assets/*.zip

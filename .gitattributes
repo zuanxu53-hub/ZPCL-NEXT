@@ -1,0 +1,23 @@
+* text=auto
+*.kt text eol=lf
+*.kts text eol=lf
+*.java text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.py text eol=lf
+*.xml text eol=lf
+gradlew text eol=lf
+*.bat text eol=crlf
+*.so -text
+*.jar -text
+*.zip -text
+*.xz -text
+*.zst -text
+# Raw vendor inputs and notices are identity-checked as bytes even on Windows.
+native/pojav/upstream/** -text
+native/graphics/upstream/** -text
+native/runtime/notices/** -text
+app/src/main/assets/licenses/** -text
+app/src/main/assets/graphics-notices/** -text
+app/src/main/assets/guest/** -text
+app/src/main/assets/runtime/** -text

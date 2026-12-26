@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 虚拟鼠标指针（十字：四段准星加蓝色中心点，热点在中心 (12, 12)。） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round"
+        android:pathData="M11,2 H13 V9 H11 Z M11,15 H13 V22 H11 Z M2,11 H9 V13 H2 Z M15,11 H22 V13 H15 Z" />
+    <path
+        android:fillColor="#FF1370F3"
+        android:pathData="M10.6,12 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0 Z" />
+</vector>

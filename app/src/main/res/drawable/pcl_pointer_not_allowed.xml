@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 虚拟鼠标指针（禁止：红色圆圈斜杠，热点在中心 (12, 12)。） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFE5484D"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:pathData="M6.15,7.85 L7.85,6.15 L17.85,16.15 L16.15,17.85 Z" />
+    <path
+        android:fillColor="#FFE5484D"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:fillType="evenOdd"
+        android:pathData="M3,12 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0 Z M6,12 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
+</vector>

@@ -1,0 +1,58 @@
+ZPCL Next Lab 0.19.21 — 本地实验构建 / 组件来源
+
+本启动器的界面与业务代码为本工程编写，遵循 GNU GPL-3.0 或更高版本。游戏启动参数按 Minecraft 版本 JSON 的公开格式与 Pojav 的公开启动约定自写。
+
+0.15 随包渲染器 MobileGlues（libmobileglues.so，arm64-v8a）：原样取自 MobileGL-Dev 官方发布 https://github.com/MobileGL-Dev/MobileGlues-release 的 V2.0.0 APK，未修改、未重新链接；构建时按 native/renderers/renderers.lock.json 的 sha256 与大小核验。MobileGlues 遵循 LGPL-2.1（随包附 MobileGlues-LGPL-2.1.txt），源代码见 https://github.com/MobileGL-Dev/MobileGlues 。按 LGPL 要求，可用同名同 ABI 的库替换该文件。图形桥通过 Pojav 上游的 egl_loader 按需加载其 EGL 层。
+
+0.16 自行编译的随包渲染器（arm64-v8a，NDK 27.3.13750724，android-26，16 KB 页对齐，已 strip）：
+· Krypton Wrapper：libng_gl4es.so，源自 NG-GL4ES https://github.com/BZLZHH/NG-GL4ES 提交 6e153a1622a8d9ef903f7975aafbef2453571bab，MIT；内含 glslang（BSD-3-Clause 等）与 SPIRV-Cross（Apache-2.0），许可证见 NG-GL4ES-MIT.txt。
+· MobileGL：libMobileGL.so，源自 https://github.com/MobileGL-Dev/MobileGL 提交 9df3600f878b2059012b4057bcb560daba816f06，LGPL-3.0；单进程构建（关闭测试、基准与分离式传输层），内含 glslang、SPIRV-Tools、SPIRV-Cross、SPIRV-Reflect、VulkanMemoryAllocator、Vulkan-Utility-Libraries、xxHash、asio、ska flat_hash_map，许可证全文见 MobileGL-LGPL-3.0.txt。对应源码即上述提交加 renderers.lock.json 中记录的子模块提交与构建参数；按 LGPL 要求，可用同名同 ABI 的库替换。
+两者均未修改上游源码。Kopper Zink、VirGLRenderer、Freedreno、Panfrost 需要 Mesa（OSMesa/Zink）及对应图形桥，本版未随包。
+
+游戏侧原生库与类库：原样取自 PojavLauncher b12ad048157b3aa255d078c235dd4571e1900309 的 arm64 预编译件，逐个按 native/guest/guest.lock.json 的 sha256 与大小在构建时核验，未修改、未重新链接。包括 LWJGL 3 的 liblwjgl / liblwjgl_opengl / liblwjgl_stb / liblwjgl_tinyfd / liblwjgl_nanovg 与 assets/lwjgl3/lwjgl-glfw-classes.jar（LWJGL：BSD-3-Clause；stb：MIT/公有领域；tinyfiledialogs、NanoVG：zlib；内含 Pojav 的 GLFW/LWJGL2 兼容层：LGPL-3.0），libopenal（OpenAL Soft：LGPL-2.0 或更新），libgl4es_114（GL4ES：MIT），libfreetype（FreeType：FTL 或 GPLv2），libjnidispatch（Pojav 随包 JNA native，Apache-2.0 或 LGPL-2.1）。26.4 另按游戏清单为 JNA 5.19.1-mojang 解压官方 Maven Central AAR 5.19.1 的 Android arm64 native 到版本私有目录，并通过 jna.boot.library.path 配对加载；来源、AAR/native SHA-256 和 LGPL-2.1-or-later / Apache-2.0 双许可见 licenses/JNA-5.19.1-NOTICE.txt、native/jna/jna-5.19.1.lock.json。运行库导入使用 XZ for Java 1.10（org.tukaani:xz，0BSD）。
+
+经典界面按 Plain Craft Launcher 2（龙腾猫跃及 PCL 贡献者，https://github.com/Meloong-Git/PCL）的界面规格编写。经典矢量图标的路径数据取自 PCL2 XAML 中的内联 Path（例：Pages/PageDownload/PageDownloadLeft.xaml 的 Mod 导航）。方块贴图 pcl_block_grass / command_block / cobblestone / gold_block 及加载器行的 Anvil、NeoForge、Fabric、RedstoneBlock、GrassPath、RedstoneLampOn 为 PCL 仓库 Images/Blocks/ 下的原始 PNG（与 PCL 仓库文件逐字节一致）。图标的出处与代码许可是两回事；PCL 资产遵循其各自的许可，参见 PCL 仓库的 LICENCE。本构建不是 PCL 官方产品，用于本地测试，未完成向公众再分发的授权核对。插件入口图标为 Material 风格的扩展路径，未与 Google 发布的 SVG 逐字核验，不当作 Apache-2.0 资产声明。
+
+设置侧栏四枚矢量直接取自 Google Material Symbols（Apache-2.0，随包附 Material-Symbols-Apache-2.0.txt），源码固定提交 https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web ：mouse Outlined Fill 1、sports_esports Rounded、terminal Outlined、dashboard Outlined，均为 24px 原路径并适配 Compose 视口。
+
+0.17 起部分经典页面（版本列表、版本选择、版本设置、离线头像、左下角提示条；0.18 起含下载管理页、资源搜索卡片；0.19 起含修改实例页、存档与资源空状态页、服务器与高级启动选项卡）的版式参照 ZPCL Launcher（GPL-3.0，https://github.com/zuanxu53-hub/ZPCL-Launcher）中作者自写的 PCL2 风格页面重写，未引入 ZPCL/ZalithLauncher 的内核或启动代码；离线默认皮肤 pcl_skin_steve / pcl_skin_alex 取自 ZPCL 仓库素材（Steve/Alex 为 Mojang 的默认皮肤形象）。OptiFine 不随包，用户选择后由 BMCLAPI 镜像在运行时下载官方安装包并在本机打补丁。
+
+在线目录为本工程自写的只读客户端，使用公开协议：Mojang 版本清单、Modrinth v2、MCIM 提供的 Modrinth 和 CurseForge 镜像、BMCLAPI 镜像、NeoForged Maven 的公开 JSON 接口。
+
+应用私有目录安装器、进程管理、Java 管理（扫描、导入、选择、首启解压）、启动设置和本地文件校验为本工程实现。
+
+JVM 启动桥、窗口/输入适配的上游：PojavLauncherTeam/PojavLauncher
+https://github.com/PojavLauncherTeam/PojavLauncher/tree/b12ad048157b3aa255d078c235dd4571e1900309
+本工程保留原件及逐文件摘要（native/pojav/upstream.lock、native/graphics/upstream.lock）。JLI 启动部分保留原文件的 Oracle GPLv2 + Classpath Exception 文件头。上游项目许可证 LGPLv3、GPLv3 全文及 OpenJDK 许可证分别随包提供；各文件以自己的标记为准。
+
+移动 OpenJDK、FreeType 等来源见 runtime/RUNTIME-NOTICE.txt、运行时 legal/ 目录及源码包中的 native/runtime/runtime.lock.json。未捆绑 Minecraft 客户端/资源、第三方启动器 APK 或微软登录凭证。APK 为本地测试签名，不是上游官方发行版。
+
+0.19.6 随包 libc++_shared.so：取自 Android NDK 27.3.13750724（LLVM libc++，Apache-2.0 WITH LLVM-exception），供内置 Java 25 的原生库加载。
+
+0.19.17 – 0.19.19 启动链按 FCL（FoldCraftLauncher，https://github.com/FCL-Team/FoldCraftLauncher）与 ZalithLauncher 的公开做法自行实现，未复制其代码：LWJGL DynamicLinkLoader.ndlopen 钩子（规避 Android 10 及更早系统链接器不做命名空间嵌套导致的 libpojavexec 双实例）、android_update_LD_LIBRARY_PATH、启动前全局预加载 libopenal 与渲染器 GL 库、pojavInit 推迟 EGL 失败、游戏 JVM exit() 陷阱。这些思路源自 PojavLauncher 的 LGPL-3.0 原生代码。
+exit 陷阱使用 ByteHook 1.1.2（libbytehook.so，arm64-v8a，bytedance/bhook，https://github.com/bytedance/bhook），取自 Maven Central 的 com.bytedance:bytehook:1.1.2 原包，未修改，MIT 许可，随包附 ByteHook-MIT.txt。
+
+0.19.22 支持 Minecraft 26.3（lwjgl-sdl）：SDL3 3.4.14 取自官方发布源码 SDL3-3.4.14（release-3.4.14-0-g147a8ee32），用 NDK 27.3 自行构建 arm64 版，未修改源码（关闭 HIDAPI/Camera/测试），zlib 许可，随包附 SDL3-zlib.txt；LWJGL 3.4.3 的 liblwjgl / liblwjgl_opengl / liblwjgl_stb / libfreetype 同样按 LWJGL 3.4.3 tag 自行构建（BSD-3-Clause）。这两组库与随包的 Pojav LWJGL 3.3 同名，因此不放进 jniLibs，而在首次启动时解压到应用私有目录（只读）并由 -Dorg.lwjgl.librarypath 指向。SDL 使用 dummy 视频驱动，窗口、GL 上下文与交换缓冲仍由本项目的 libpojavexec 负责；org.libsdl.app.* 的 Java 契约按 SDL_android.c 的 RegisterNatives 表自行编写，不是 SDL 自带的 Java 源码。
+
+0.19.65 起添加 Minecraft 26.4 JNA Android native：来自 Maven Central `net.java.dev.jna:jna:5.19.1` 的官方 AAR（`native/jna/jna-5.19.1.aar`，sha256 b57125cb7d16253f0d65a80f7d3a4c3664effa711b8bdbb7f87fb572ce1624ed），仅提取 `jni/arm64-v8a/libjnidispatch.so`（176520 bytes，sha256 abc26e994517bcaa3309acdb0a27373864086c7569c89d3087b8626fada9ef06）。ELF AArch64、Android libc.so、16 KiB PT_LOAD 对齐；该 native 自报 JNA 7.0.4，与 Minecraft 26.4 的 5.19.1-mojang JNA JAR 原生 ABI 配套。许可证按官方 POM：Apache-2.0 或 LGPL-2.1-or-later，文本见 licenses/JNA-5.19.1-NOTICE.txt；首次组件任务解压至 `no_backup/jna/5.19.1-mojang` 并校验摘要，启动时 `jna.boot.library.path` 精确指向该目录，避免从 JNA JAR 提取 Linux `libc.so.6` native 或误用 APK JNA 6.1.6。
+
+0.19.29 起随包 shaderc / SPIRV-Cross（26.3+ OpenGL 着色器编译；0.19.64 起修复 MC 26.4 的 SPV 原生符号缺失）：libshaderc.so 基于 google/shaderc 2c8cae778eec0283b44acbe7ed1a386865d78799，含按其 DEPS 锁定的 glslang 168d452a4f460d24b588fed08477a81c44ee27a1、SPIRV-Tools b707790a898e44038547df54580022fc1cf89c3d、SPIRV-Headers 29981f65241605e08b0ede4cfeb999fe3b723c6a；libspirv-cross.so 基于 KhronosGroup/SPIRV-Cross 6c09849fe88c48eaed08413aa022aaa136a3a057。均用 NDK 27.3 自行构建 arm64，源码未修改。当前 shaderc（9,271,512 bytes，sha256 91a0296e0878bdc9e90d2bfdf728bbc1d576d6554104321a0c6dc91d8cdb0a5d）通过链接锁定的 SPIRV-Tools static/reduce 实现及 fuzzer/reducer options 对象，导出 LWJGL 3.4.1 SPV$Functions 所需 55/55 个 API，同时保留 Android 16 KiB ELF 页对齐；没有复制 FCL/ZPCL 正式线预编译库。组件 revision 为 lwjgl-3.4.3/sdl-3.4.14/shaderc-spirv-55api-2/spvc-6c09849/boot-1，升级时自动重新解压。构建脚本 native/lwjgl34/build_spirv.py；构建期由 native/lwjgl34/verify_shaderc_symbols.py 核对符号和 PT_LOAD 对齐，来源摘要见 native/lwjgl34/lwjgl34.lock.json。许可证随包附 shaderc-Apache-2.0.txt、glslang-LICENSE.txt、SPIRV-Tools-Apache-2.0.txt、SPIRV-Headers-LICENSE.txt、SPIRV-Cross-Apache-2.0.txt。
+
+0.19.66 Forge JPMS 修复：LWJGL 3.4.3 的 Library.java 补丁以单类 overlay 随包（BSD-3-Clause 上游文件加本工程的 Android 初始化改动），运行时合并进通过版本 JSON SHA-1 校验的游戏 LWJGL core JAR 私有副本，模块名保持 org.lwjgl；不修改游戏 libraries 原件，不再单独放入 zpcl.lwjgl.boot 自动模块。
+- 文件：lib/arm64-v8a/libterracotta.so（sha256 0f5de7f7732208bac23e1befa2a7c58e23f626dcefe2a6ea41d3fc0072a6a910）
+         net/burningtnt/terracotta/TerracottaAndroidAPI（JNI 绑定，原样保留）
+- 来源：ZPCL Launcher 仓库提交 b3ccc41「导入 Terracotta 联机模块」；上游 https://github.com/burningtnt/Terracotta
+- 许可证：AGPL-3.0（全文见 licenses/Terracotta-AGPL-3.0.txt）。再分发须同时提供对应源代码。
+
+authlib-injector（离线皮肤，0.19.53 起）
+- 文件：assets/authlib/authlib-injector.jar（1.2.8，build 56，sha256 9c7f4343e6c82034958ffb48c14a2cb0c85928be7283103ce17da00c6d5a7b10），官方构建原样随包，未修改
+- 来源：https://github.com/yushijinhun/authlib-injector（发布元数据 https://authlib-injector.yushi.moe/artifact/latest.json，经 BMCLAPI 镜像下载并核对 sha256）
+- 许可证：AGPL-3.0（全文见 licenses/authlib-injector-AGPL-3.0.txt），对应源代码见上游仓库提交 5437f5b465ee3f5be0a1e5e1ae3c50978114f6fb。
+- 用法：仅在设置了离线自定义皮肤时作为 -javaagent 指向本机 127.0.0.1 的 Yggdrasil 服务（OfflineYggdrasil.kt，独立编写）。
+
+关于与引用页面的项目标识来源
+Starling 0.9.3 Android 应用图标前景与底色 https://github.com/starling-client/starling/tree/v0.9.3/packaging/android/res
+ZalithLauncher 2 https://github.com/ZalithLauncher/ZalithLauncher2/blob/be191e5d7c318ce0d8bb99ece44e6d91d7dadd79/ZalithLauncher/src/main/res/mipmap-xxxhdpi/ic_launcher.webp
+MobileGlues 使用 MobileGL-Dev 组织标识 https://github.com/MobileGL-Dev
+BMCLAPI 使用 bangbang93 的头像 https://github.com/bangbang93
+Terracotta https://github.com/burningtnt/Terracotta/blob/694980b02c9ef3c4511f830e6554e3f12b42aef1/build/linux/icon.png

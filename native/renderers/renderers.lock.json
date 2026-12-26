@@ -1,0 +1,160 @@
+{
+  "format": 1,
+  "scope": "随包渲染器（arm64-v8a）。官方发布的二进制核对发布包摘要；自行编译的记录源码提交、工具链与参数。",
+  "renderers": {
+    "libmobileglues.so": {
+      "project": "MobileGlues",
+      "license": "LGPL-2.1",
+      "licenseFile": "app/src/main/assets/licenses/MobileGlues-LGPL-2.1.txt",
+      "source": "https://github.com/MobileGL-Dev/MobileGlues",
+      "release": "https://github.com/MobileGL-Dev/MobileGlues-release/releases/tag/V2.0.0",
+      "releaseAsset": "MobileGlues_2.0.0.apk",
+      "releaseAssetSha256": "a7e1eb29731fdece7ab3af7fb00692b856f1808a7544436e7b3eb6c08355581a",
+      "member": "lib/arm64-v8a/libmobileglues.so",
+      "sha256": "3c87948b9b362ad2b6cf48e43ea181014f9999fe4607db0eff8b9db52d385fcd",
+      "size": 6120864
+    },
+    "libng_gl4es.so": {
+      "project": "NG-GL4ES（Krypton Wrapper）",
+      "license": "MIT（内含 glslang：BSD-3-Clause 等；SPIRV-Cross：Apache-2.0）",
+      "licenseFile": "app/src/main/assets/licenses/NG-GL4ES-MIT.txt",
+      "source": "https://github.com/BZLZHH/NG-GL4ES",
+      "commit": "6e153a1622a8d9ef903f7975aafbef2453571bab",
+      "submodules": {
+        "3rdparty/glslang": "7099c123729e02f81d70559e79ee4360096fdfe5",
+        "3rdparty/SPIRV-Cross": "adec7acbf41a988713cdb85f93f26c8ca5ea863e"
+      },
+      "built": "NDK 27.3.13750724, CMake 3.22.1 + Ninja, ANDROID_ABI=arm64-v8a, ANDROID_PLATFORM=android-26, Release, -Wl,-z,max-page-size=16384, llvm-strip --strip-unneeded",
+      "sha256": "492391af93cab97be89bd2037a92e809ef1d60050e4852097437b323be8fcd85",
+      "size": 6766984
+    },
+    "libMobileGL.so": {
+      "project": "MobileGL",
+      "license": "LGPL-3.0（内含 glslang/SPIRV-Tools/SPIRV-Cross/SPIRV-Reflect/VMA/Vulkan-Utility-Libraries/xxHash/asio/ska，各自许可见 licenseFile）",
+      "licenseFile": "app/src/main/assets/licenses/MobileGL-LGPL-3.0.txt",
+      "source": "https://github.com/MobileGL-Dev/MobileGL",
+      "commit": "9df3600f878b2059012b4057bcb560daba816f06",
+      "submodules": {
+        "3rdparty/glslang": "d3c70bb6a167c25ff23dcdf1f5c736d760cab3b2",
+        "3rdparty/glslang/External/spirv-tools": "33e02568181e3312f49a3cf33df470bf96ef293a",
+        "3rdparty/glslang/External/spirv-tools/external/spirv-headers": "2a611a970fdbc41ac2e3e328802aed9985352dca",
+        "3rdparty/SPIRV-Cross": "072444287f4e139c178d6d8fe32e04a0d2c34e8b",
+        "3rdparty/SPIRV-Reflect": "10b4f09a24d7ac1603071e767c089551dc6a3949",
+        "3rdparty/Vulkan-Headers": "ad9ce1235e88dc09287e19171dfac384db8ec32c",
+        "3rdparty/Vulkan-Utility-Libraries": "738ec97a3f659dd6469bff3c4078ef981b0a343f",
+        "3rdparty/VulkanMemoryAllocator": "e722e57c891a8fbe3cc73ca56c19dd76be242759",
+        "3rdparty/flatbuffers": "7e163021e59cca4f8e1e35a7c828b5c6b7915953",
+        "3rdparty/xxHash": "1d7b2a9d21bf9a740ead540aa93f4bc4caf11ae0",
+        "3rdparty/asio": "8806a6803cde7054c3049d3666d3ec36786568c5",
+        "include/ska": "21c1cec95abee1beef827e4a7c95f692875d9594"
+      },
+      "built": "NDK 27.3.13750724, CMake 3.22.1 + Ninja, ANDROID_ABI=arm64-v8a, ANDROID_PLATFORM=android-26, Release, MOBILEGL_BUILD_TEST/BENCHMARK/DISAGGREGATED/DISAGGREGATED_INPROC=OFF, -Wl,-z,max-page-size=16384, llvm-strip --strip-unneeded",
+      "sha256": "36e653c7b98d532f78127c6ea88a3fb7e8dd6596b89e8f8462799c416b29c9c8",
+      "size": 17203184
+    },
+    "libEGL_mesa.so": {
+      "project": "Kopper Zink",
+      "license": "MIT and bundled notices",
+      "licenseFile": "app/src/main/assets/licenses/Mesa-licenses.rst",
+      "source": "https://github.com/ZalithLauncher/ZalithLauncher2",
+      "commit": "be191e5d7c318ce0d8bb99ece44e6d91d7dadd79",
+      "artifact": "ZalithLauncher/libs/kopper-zink-release.aar",
+      "gitBlob": "3810944fbb4fdfe5fd356a784034dc819d7fa1d2",
+      "sha256": "8fa8b21185a75506e28cd7020d9b8551c013afc1f3b227c028e038516c173f1e",
+      "size": 302520,
+      "member": "jni/arm64-v8a/libEGL_mesa.so"
+    },
+    "libcutils.so": {
+      "project": "Kopper Zink",
+      "license": "MIT and bundled notices",
+      "licenseFile": "app/src/main/assets/licenses/Mesa-licenses.rst",
+      "source": "https://github.com/ZalithLauncher/ZalithLauncher2",
+      "commit": "be191e5d7c318ce0d8bb99ece44e6d91d7dadd79",
+      "artifact": "ZalithLauncher/libs/kopper-zink-release.aar",
+      "gitBlob": "3810944fbb4fdfe5fd356a784034dc819d7fa1d2",
+      "sha256": "04258bb1ccef8f5097ddc32ae1fb2d57142ffc5999e96fa36bfab85e02e9e347",
+      "size": 21320,
+      "member": "jni/arm64-v8a/libcutils.so"
+    },
+    "libglapi.so": {
+      "project": "Kopper Zink",
+      "license": "MIT and bundled notices",
+      "licenseFile": "app/src/main/assets/licenses/Mesa-licenses.rst",
+      "source": "https://github.com/ZalithLauncher/ZalithLauncher2",
+      "commit": "be191e5d7c318ce0d8bb99ece44e6d91d7dadd79",
+      "artifact": "ZalithLauncher/libs/kopper-zink-release.aar",
+      "gitBlob": "3810944fbb4fdfe5fd356a784034dc819d7fa1d2",
+      "sha256": "4e790174e44ce55507b522840e757dba54d1c838d2df9650cfc33e41b616388b",
+      "size": 404344,
+      "member": "jni/arm64-v8a/libglapi.so"
+    },
+    "libglxshim.so": {
+      "project": "Kopper Zink",
+      "license": "MIT and bundled notices",
+      "licenseFile": "app/src/main/assets/licenses/Mesa-licenses.rst",
+      "source": "https://github.com/ZalithLauncher/ZalithLauncher2",
+      "commit": "be191e5d7c318ce0d8bb99ece44e6d91d7dadd79",
+      "artifact": "ZalithLauncher/libs/kopper-zink-release.aar",
+      "gitBlob": "3810944fbb4fdfe5fd356a784034dc819d7fa1d2",
+      "sha256": "de28da7dad5c44377e65b1ff3d119a5ac382563b4df427aea6ad5d51121924ec",
+      "size": 261600,
+      "member": "jni/arm64-v8a/libglxshim.so"
+    },
+    "libzink_dri.so": {
+      "project": "Kopper Zink",
+      "license": "MIT and bundled notices",
+      "licenseFile": "app/src/main/assets/licenses/Mesa-licenses.rst",
+      "source": "https://github.com/ZalithLauncher/ZalithLauncher2",
+      "commit": "be191e5d7c318ce0d8bb99ece44e6d91d7dadd79",
+      "artifact": "ZalithLauncher/libs/kopper-zink-release.aar",
+      "gitBlob": "3810944fbb4fdfe5fd356a784034dc819d7fa1d2",
+      "sha256": "585fbd021a1195465d1f42c2be8d8aa3b770bda4155d4c7dd16a9dac08f3fff0",
+      "size": 12506640,
+      "member": "jni/arm64-v8a/libzink_dri.so"
+    },
+    "libOSMesa_2121.so": {
+      "project": "Mesa OSMesa",
+      "license": "MIT and bundled notices",
+      "licenseFile": "app/src/main/assets/licenses/Mesa-MIT.txt",
+      "source": "https://github.com/ZalithLauncher/ZalithLauncher2",
+      "commit": "be191e5d7c318ce0d8bb99ece44e6d91d7dadd79",
+      "artifact": "ZalithLauncher/src/main/jniLibs/arm64-v8a/libOSMesa_2121.so",
+      "gitBlob": "7ae4f894813d672c31f85b18f750ec933e6f3314",
+      "sha256": "3e37c4b73d597269171a99236fad898f855376164ba9dca2d72c8088f5e713eb",
+      "size": 18927952
+    },
+    "libOSMesa_2300d.so": {
+      "project": "Mesa OSMesa",
+      "license": "MIT and bundled notices",
+      "licenseFile": "app/src/main/assets/licenses/Mesa-MIT.txt",
+      "source": "https://github.com/ZalithLauncher/ZalithLauncher2",
+      "commit": "be191e5d7c318ce0d8bb99ece44e6d91d7dadd79",
+      "artifact": "ZalithLauncher/src/main/jniLibs/arm64-v8a/libOSMesa_2300d.so",
+      "gitBlob": "02ab3826a07ac7265d27bd0233d9a04211e8db04",
+      "sha256": "738ad12674a362635a50e7f8cb319557d4f31e80f99259ad75e2a0d67451a5b7",
+      "size": 15764640
+    },
+    "libOSMesa_8.so": {
+      "project": "Mesa OSMesa",
+      "license": "MIT and bundled notices",
+      "licenseFile": "app/src/main/assets/licenses/Mesa-MIT.txt",
+      "source": "https://github.com/ZalithLauncher/ZalithLauncher2",
+      "commit": "be191e5d7c318ce0d8bb99ece44e6d91d7dadd79",
+      "artifact": "ZalithLauncher/src/main/jniLibs/arm64-v8a/libOSMesa_8.so",
+      "gitBlob": "2ea22b96afb333b2ef30848f15424a2600fb018c",
+      "sha256": "4038d4c8d04a0aa41fb8683286010eeddd2fd0b892926c4e09806e0f971373c1",
+      "size": 15221856
+    },
+    "libvirgl_test_server.so": {
+      "project": "VirGLRenderer",
+      "license": "MIT and bundled notices",
+      "licenseFile": "app/src/main/assets/licenses/VirGL-COPYING.txt",
+      "source": "https://github.com/ZalithLauncher/ZalithLauncher2",
+      "commit": "be191e5d7c318ce0d8bb99ece44e6d91d7dadd79",
+      "artifact": "ZalithLauncher/src/main/jniLibs/arm64-v8a/libvirgl_test_server.so",
+      "gitBlob": "7fa43b7d9dee9bb2686e7d60ab2833847881ab01",
+      "sha256": "90267421ad32d66927ddffff79794bdec19f8912a3befe8ab91a7bf94a1199bf",
+      "size": 4161864
+    }
+  }
+}

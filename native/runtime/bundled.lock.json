@@ -1,0 +1,79 @@
+{
+  "schema": 2,
+  "repository": "AngelAuraMC/angelauramc-openjdk-build",
+  "note": "Amethyst（Pojav 系）为 Android arm64 构建的 OpenJDK；与 Pojav JLI/VMLauncher 入口兼容。GitHub 发布页提供 sha256 digest，此处逐字锁定。",
+  "runtimes": {
+    "8": {
+      "tag": "download_jre8",
+      "tag_commit": "e7d61ed723a5c18446aa6e277050b98170632f17",
+      "release_id": 305260102,
+      "asset_id": 388613934,
+      "asset_name": "jre8-android-arm64.tar.xz",
+      "asset_url": "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download_jre8/jre8-android-arm64.tar.xz",
+      "asset_size": 28026736,
+      "asset_sha256": "9a59124d9791957d55c68be664ab76831f336cf2e1e1cd4414220c6fdbf0e06d",
+      "java_version": "1.8.0_482",
+      "derived": {
+        "index_sha256": "318825cd1b9095c5382acfca0e4cecd09e3a5cd17149323c54d50b8987d01fa8",
+        "regular_files": 124,
+        "expanded_size": 102614657,
+        "zip_size": 40027014,
+        "zip_sha256": "2e8c44c28c51b5240ee89125430beebb3a34684e50cf16c32b71e8acc1117fd4"
+      }
+    },
+    "17": {
+      "tag": "download_jre17",
+      "tag_commit": "196da32d80fe96d6967ca1c154f102cff0dfc389",
+      "release_id": 305263910,
+      "asset_id": 388605791,
+      "asset_name": "jre17-android-arm64.tar.xz",
+      "asset_url": "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download_jre17/jre17-android-arm64.tar.xz",
+      "asset_size": 26900804,
+      "asset_sha256": "e162c860fe05ee4a4e4af7606437419879f6c748386a7b09fa77d10db6a64091",
+      "java_version": "17.0.19",
+      "derived": {
+        "index_sha256": "ab455cd282c14630b1fed0d561e7f0228f97e0cdbf32a2b7d3b921c9455eb8d3",
+        "regular_files": 244,
+        "expanded_size": 127188217,
+        "zip_size": 44988271,
+        "zip_sha256": "425708bc6441e7c655c75b8fd740a4229cc7e2b64a07e70fca685cd7bdc31d36"
+      }
+    },
+    "21": {
+      "tag": "download_jre21",
+      "tag_commit": "e7d61ed723a5c18446aa6e277050b98170632f17",
+      "release_id": 305263979,
+      "asset_id": 388606500,
+      "asset_name": "jre21-android-arm64.tar.xz",
+      "asset_url": "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download_jre21/jre21-android-arm64.tar.xz",
+      "asset_size": 28675516,
+      "asset_sha256": "8d41ec401ee59f7722df60ed991f81ad146e130452804bfdd8a05d3436f7bbfe",
+      "java_version": "21.0.1",
+      "derived": {
+        "index_sha256": "8048100ad4976e3f43d1439d6156758c0213f974fd859a630990e0a2dbe660a3",
+        "regular_files": 246,
+        "expanded_size": 139268586,
+        "zip_size": 48683713,
+        "zip_sha256": "d9eb923d001244c722310e875a06191539b0909d11e1cb98ef8a0f64c4295cb9"
+      }
+    },
+    "25": {
+      "tag": "download_jre25",
+      "tag_commit": "e7d61ed723a5c18446aa6e277050b98170632f17",
+      "release_id": 305264145,
+      "asset_id": 514412134,
+      "asset_name": "jre25-android-arm64.tar.xz",
+      "asset_url": "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download_jre25/jre25-android-arm64.tar.xz",
+      "asset_size": 38031580,
+      "asset_sha256": "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37",
+      "java_version": "25.0.5",
+      "derived": {
+        "index_sha256": "45bfc035d5ce4520d01e4ff7a23260be34e24033acac42ba79fbd3fc5627f4da",
+        "regular_files": 291,
+        "expanded_size": 166492748,
+        "zip_size": 61132075,
+        "zip_sha256": "4465c7b83f0baebb581a0480eb9b5ab116e4f8321fafcda2ebe3749bb213efb3"
+      }
+    }
+  }
+}

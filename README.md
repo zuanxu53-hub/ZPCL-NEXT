@@ -6,7 +6,7 @@
 
 **ZPCL NEXT 采用 [GNU GPLv3](LICENSE) 或更高版本开源**
 
-[快速开始](#快速开始)　[功能指南](#功能指南)　[从 ZPCL 迁移游戏](#从-zpcl-迁移游戏)　[启动问题排查](#启动问题排查)　[项目来源与鸣谢](#项目来源与鸣谢)
+[快速开始](#快速开始)　[功能指南](#功能指南)　[编译指南](#编译指南)　[从 ZPCL 迁移游戏](#从-zpcl-迁移游戏)　[启动问题排查](#启动问题排查)　[项目来源与鸣谢](#项目来源与鸣谢)
 
 ## 快速开始
 
@@ -339,6 +339,87 @@ OptiFine 可以单独安装或与兼容的 Forge 版本一起安装
 如果仍然无法启动  
 请在反馈时附上设备型号和 Android 版本  
 同时提供游戏版本和加载器版本以及去除个人信息后的启动日志
+
+</details>
+
+## 编译指南
+
+以下步骤使用 Windows PowerShell 构建 ARM64 调试版 APK
+
+### 准备环境
+
+安装 Git 和 JDK 17 以及 Python 3.12  
+通过 Android Studio 的 SDK Manager 安装下列组件  
+在 SDK Tools 页面勾选 Show Package Details 可以选择指定版本
+
+| 组件 | 版本 |
+| --- | --- |
+| Android SDK Platform | 37.0 |
+| Android SDK Build Tools | 36.0.0 |
+| NDK Side by side | 27.3.13750724 |
+| CMake | 3.22.1 |
+
+项目自带 Gradle Wrapper 会自动下载 Gradle 9.5.0
+
+### 获取源码
+
+```powershell
+git clone https://github.com/zuanxu53-hub/ZPCL-NEXT.git
+cd ZPCL-NEXT
+```
+
+以下命令都在项目根目录执行  
+请将示例路径改为本机的 JDK 和 Android SDK 安装目录
+
+```powershell
+$env:JAVA_HOME = "D:\java17"
+$env:ANDROID_HOME = "D:\android-sdk"
+& "$env:JAVA_HOME\bin\java.exe" -version
+python --version
+```
+
+### 准备游戏运行环境
+
+首次编译前运行下列命令  
+更新源码后如果运行环境版本有变化也需要重新运行
+
+```powershell
+python tools/prepare_dependencies.py
+```
+
+脚本会从 GitHub 下载 Starling 组件和 Android 版 Java 8　17　21　25  
+校验文件后生成打包所需的资源  
+等待脚本成功结束后再运行 Gradle
+
+### 配置微软登录
+
+只使用离线登录可以跳过这一步
+
+如需微软登录请在项目根目录创建 `.oauth_client_id.txt`  
+文件中只填写自己的微软应用客户端 ID  
+也可以设置环境变量 `OAUTH_CLIENT_ID`  
+环境变量优先于本地文件
+
+### 构建与测试
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --console=plain
+```
+
+看到 `BUILD SUCCESSFUL` 后可以在以下位置找到调试安装包
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+<details>
+<summary><strong>编译失败时如何排查</strong></summary>
+
+- 找不到 Android SDK 时请检查当前终端的 `ANDROID_HOME` 是否指向 SDK 根目录
+- 找不到 NDK 或 CMake 时请在 SDK Manager 中核对上表中的完整版本号
+- 缺少 Java 运行环境或 Starling 组件时请检查依赖脚本是否成功执行
+- 文件校验失败时请将报错中指定的文件移到项目目录外再重新运行依赖脚本
+- 未配置微软客户端 ID 的提示不会阻止编译
 
 </details>
 

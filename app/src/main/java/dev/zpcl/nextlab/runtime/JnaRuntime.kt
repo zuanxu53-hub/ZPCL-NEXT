@@ -8,6 +8,8 @@ import java.io.IOException
 /** Android JNA native component matching Minecraft's 5.19.1-mojang JAR (native reports 7.0.4). */
 internal object JnaRuntime {
     const val VERSION = "5.19.1-mojang"
+    // Both Minecraft JNA jars declare com.sun.jna.Version.VERSION_NATIVE = 7.0.4.
+    fun supports(version: String?) = version == VERSION || version == "5.17.0"
     private const val ASSET = "jna/5.19.1-mojang/arm64-v8a/libjnidispatch.so"
     private const val FILE = "libjnidispatch.so"
     internal const val SHA256 = "abc26e994517bcaa3309acdb0a27373864086c7569c89d3087b8626fada9ef06"

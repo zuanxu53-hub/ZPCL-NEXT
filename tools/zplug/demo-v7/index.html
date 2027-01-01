@@ -1,0 +1,26 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin:0; background:linear-gradient(115deg,#e9effa,#cae7f6); color:#303944; font:16px system-ui }
+  dialog { box-sizing:border-box; width:min(420px,92vw); padding:24px; border:none; border-radius:8px;
+    color:inherit; background:#fcfcfc; box-shadow:0 6px 22px #34567422; animation:enter .16s ease-out }
+  dialog::backdrop { background:#23354922 }
+  h1 { margin:0; padding-bottom:10px; font-size:23px; font-weight:400; color:#096dce; border-bottom:2px solid }
+  p { color:#66717d; font-size:14px; margin:14px 0 22px }
+  footer { display:flex; justify-content:flex-end; gap:12px }
+  button { min-width:88px; padding:10px 15px; font:inherit; border:1px solid; border-radius:4px; background:white; color:inherit }
+  button:last-child { color:#096dce }
+  button:active { background:#dfedff }
+  @keyframes enter { from { transform:translateY(8px); opacity:0 } }
+</style>
+<script src="libs/choose.js"></script>
+<script>
+window.addEventListener('zpclready', async () => {
+  const total = 10
+  for (let i = 1; i <= total; i++) {
+    const answer = await choose('怎么下载啊', i + ' / ' + total, ['不知道', '诈骗'])
+    if (answer === null) break
+  }
+  ZPCL.close()
+}, {once:true})
+</script>

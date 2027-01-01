@@ -938,12 +938,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             say("正在准备 Java ${profile.javaMajor} 运行库（首次可能需要解压）…")
             val javaHome = JavaRuntimes.forGame(this, profile.javaMajor, versionOptions.java)
             val cache = File(noBackupFilesDir.parentFile, "cache").also { it.mkdirs() }
-            // 26.3 起用 LWJGL 3.4.3 + SDL3：库解到私有目录（与随包 LWJGL 3.3 同名，不能进 jniLibs）。
-            val lwjgl34 = if (profile.usesSdl) Lwjgl34.install(this) else null
+            // 26.1 的 GLFW 与 26.3 的 SDL 共用 3.4 原生库，输入桥接仍按窗口后端选择。
+            val lwjgl34 = if (profile.usesSdl || profile.usesGlfw34) Lwjgl34.install(this) else null
             val patchedLwjgl = if (profile.usesSdl && profile.hasLwjgl34Core) {
                 LwjglModulePatch.install(this, gameRoot, profile, checkNotNull(profile.lwjgl34Core).second)
             } else null
-            val jnaDir = if (profile.jnaVersion() == JnaRuntime.VERSION) JnaRuntime.install(this) else null
+            val jnaDir = if (JnaRuntime.supports(profile.jnaVersion())) {
+                logLine("[Launcher] JNA ${profile.jnaVersion()} · Android arm64 native 7.0.4")
+                JnaRuntime.install(this)
+            } else null
             val dirs = LaunchDirs(gameRoot, nativeDir, cache, lwjglJar(), lwjgl34, patchedLwjgl, jnaDir)
             val launcherVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "lab"
             val gameDir = GameLaunch.gameDirectory(gameRoot, profile.id, options).also { it.mkdirs() }
@@ -987,7 +990,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             val args = GameLaunch.arguments(profile, dirs, spec, launcherVersion,
                 Runtime.getRuntime().availableProcessors(), Build.VERSION.RELEASE ?: "", options, skin.jvmArgs, account, thirdParty)
             setGraphicsEnvironment(dirs, spec)
-            if (lwjgl34 != null) {
+            if (profile.usesSdl) {
+                checkNotNull(lwjgl34)
                 // SDL 用 dummy 视频驱动，窗口与 GL 仍走 libpojavexec；必须在客体 JVM 之前接管。
                 say("正在准备 SDL3 运行库…")
                 PojavSdl.install(this, File(lwjgl34, Lwjgl34.SDL).path)?.let { throw IOException("$it。请把启动日志反馈给我们。") }

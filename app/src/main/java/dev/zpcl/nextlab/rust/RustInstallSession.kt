@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.first
 
 internal data class RustTransfer(val id: Int, val done: Int = 0, val total: Int = 0,
     val bytes: Long = 0, val speed: Long = 0, val stage: String? = null,
-    val controls: RustControlProgress? = null, val elapsed: Long = 0) {
+    val controls: RustControlProgress? = null, val elapsed: Long = 0,
+    val conversion: RustConversion? = null, val prefetched: RustControlProgress? = null) {
     val remaining get() = controls?.remaining ?: if (stage != null) 0 else (total - done).coerceAtLeast(0)
     val fileFraction get() = if (total > 0) (done.toFloat() / total).coerceIn(0f,1f) else 0f
 }
@@ -73,7 +74,23 @@ internal object RustInstallSession {
                         withContext(Dispatchers.IO) { RustGame.scheduleGeneration(home, invalidDigest = pending) }
                         if (foreground.value == null) report("等待返回启动器后转换资源")
                         val host = foreground.filterNotNull().first()
-                        RustPreparation.convert(host, ::report)
+                        val textures = launch {
+                            try {
+                                RustGame.verifyControls(app, repair = true, prefetch = true) { status ->
+                                    withContext(Dispatchers.Main.immediate) {
+                                        active = active?.copy(prefetched = status)
+                                    }
+                                }
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { /* Final repair retries any unverified files. */ }
+                        }
+                        try {
+                            RustPreparation.convert(host) { status ->
+                                active = active?.copy(stage = status.phase, conversion = status)
+                            }
+                        } finally {
+                            textures.cancelAndJoin()
+                        }
                     }
                     stage = "补齐触控资源"
                     report(stage)

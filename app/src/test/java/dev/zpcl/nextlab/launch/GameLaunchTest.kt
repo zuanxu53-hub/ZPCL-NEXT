@@ -11,6 +11,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GameLaunchTest {
+    @Test fun androidJnaOnlyForVerifiedNativeAbi() {
+        assertTrue(JnaRuntime.supports("5.17.0"))
+        assertTrue(JnaRuntime.supports("5.19.1-mojang"))
+        assertFalse(JnaRuntime.supports(null))
+        assertFalse(JnaRuntime.supports("5.12.1"))
+    }
+
     private val d = "${'$'}"
 
     private fun profile() = VersionProfile.parse(JsonParser.parseString("""{"id":"1.20.1","type":"release",
@@ -82,6 +89,24 @@ class GameLaunchTest {
         // The metadata target remains untouched for JSON SHA-1 checks/download repair.
         assertEquals("original-sha-checked-jar", original.readText())
         root.deleteRecursively()
+    }
+
+    @Test fun glfw34UsesMatchedBindingsWithoutSdl() {
+        val dirs = dirs()
+        val runtime = File(dirs.gameRoot, "lwjgl34").apply { mkdirs() }
+        val jar = File(runtime, "lwjgl-glfw34.jar").apply { writeText("android") }
+        val profile = profile().copy(libraries = listOf("lwjgl", "lwjgl-glfw").map {
+            MavenCoord.parse("org.lwjgl:$it:3.4.1") to RemoteFile("$it-3.4.1.jar", null, null, null)
+        })
+        assertTrue(profile.usesGlfw34)
+        assertFalse(profile.usesSdl)
+        val args = GameLaunch.arguments(profile, dirs.copy(lwjgl34 = runtime),
+            LaunchSpec("1.20.1", 2048, "Steve", 2400, 1080), "test", 8, "14")
+        val cp = args[args.indexOf("-cp") + 1]
+        assertTrue(cp.startsWith(jar.path + ":"))
+        assertFalse(cp.contains(dirs.lwjglJar.path) || cp.contains("3.4.1.jar"))
+        assertTrue("-Dorg.lwjgl.librarypath=$runtime" in args)
+        dirs.gameRoot.deleteRecursively()
     }
 
     @Test fun buildsPojavStyleArguments() {

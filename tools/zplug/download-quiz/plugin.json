@@ -1,0 +1,15 @@
+{
+  "api": 6,
+  "id": "dev.zpcl.downloadquiz",
+  "name": "下载十连问",
+  "version": "1.0.0",
+  "entry": "index.html",
+  "permissions": [],
+  "commands": [],
+  "startupPrompt": {
+    "title": "怎么下载啊",
+    "left": "不知道",
+    "right": "诈骗",
+    "count": 10
+  }
+}

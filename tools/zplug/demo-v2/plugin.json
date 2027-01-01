@@ -1,0 +1,20 @@
+{
+  "api": 2,
+  "id": "dev.zpcl.instancekit",
+  "name": "实例助手",
+  "version": "2.0.0",
+  "entry": "main.js",
+  "permissions": ["instance.read", "mods.read", "worlds.read", "worlds.requestPlay"],
+  "settings": [
+    {"type":"select","id":"limit","label":"最近存档数量","options":["3","5","8"],"value":"3"},
+    {"type":"toggle","id":"enabledOnly","label":"只显示已启用的模组","value":false},
+    {"type":"input","id":"keyword","label":"默认模组关键词"}
+  ],
+  "commands": [
+    {"id":"dashboard","title":"实例助手","position":"home.cards"},
+    {"id":"summary","title":"实例报告","position":"version.overview.actions"},
+    {"id":"recent","title":"最近游玩","position":"version.saves.actions"},
+    {"id":"filter","title":"筛选模组","position":"version.mods.actions"},
+    {"id":"counter","title":"随手计数","position":"game.menu"}
+  ]
+}

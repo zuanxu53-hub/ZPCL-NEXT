@@ -1,0 +1,11 @@
+{
+  "id": "example.world-picker",
+  "name": "今天玩哪个",
+  "version": "1.0.0",
+  "api": 1,
+  "entry": "main.js",
+  "permissions": ["worlds.read", "worlds.requestPlay"],
+  "commands": [
+    { "id": "pick", "position": "version.saves.actions", "title": "随机选存档" }
+  ]
+}

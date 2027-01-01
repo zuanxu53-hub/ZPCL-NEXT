@@ -1,0 +1,6 @@
+{
+  "api": 4, "id": "zpcl.openbili", "name": "启动游戏打开哔哩哔哩",
+  "version": "1.0.0", "entry": "index.html", "permissions": [],
+  "links": ["https://www.bilibili.com/"], "onGameStart": 0,
+  "commands": [{"id":"about","title":"使用说明","position":"plugins.tools"}]
+}

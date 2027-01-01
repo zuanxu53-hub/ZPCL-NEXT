@@ -152,6 +152,8 @@ internal data class VersionProfile(
         it.first.group == "org.lwjgl" && it.first.artifact == "lwjgl" && it.first.version.startsWith("3.4.")
     }
     val hasLwjgl34Core: Boolean get() = lwjgl34Core != null
+    // 26.1 already needs the 3.4 ABI, but still dispatches input via GLFW.
+    val usesGlfw34: Boolean get() = !usesSdl && hasLwjgl34Core
 
     /** 26.4 使用的 JNA 主版本；仅已配套 Android native 的版本由启动器接管。 */
     fun jnaVersion(): String? = libraries.firstOrNull {

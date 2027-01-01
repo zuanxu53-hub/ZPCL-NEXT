@@ -93,7 +93,7 @@ internal object ForgeInstaller {
                 }
             }
             GameDownloader.fetchAll(remote, req.source, progress)
-            runProcessors(context, root, req, zip, installer, profile, tick)
+            runProcessors(context, root, req, zip, installer, profile, progress, tick)
             versionJson.addProperty("id", req.name)
             GameInstaller.writeVersion(root, req.name, versionJson)
         }
@@ -115,8 +115,29 @@ internal object ForgeInstaller {
         GameInstaller.writeVersion(root, req.name, info)
     }
 
+    // Some NeoForge profiles omit outputs for this step. The vanilla version
+    // metadata remains authoritative even when the processor exits silently.
+    internal fun mappingsTask(root: File, vanilla: JsonObject, args: List<String>): DownloadTask? {
+        if (args.size != 8) return null
+        val flags = args.chunked(2).associate { it[0] to it[1] }
+        if (flags["--task"] != "DOWNLOAD_MOJMAPS" || flags["--side"] != "client") return null
+        val id = vanilla.get("id")?.asString ?: return null
+        if (flags["--version"] != id) return null
+        val output = File(flags["--output"] ?: return null).canonicalFile
+        val library = File(root, "libraries/net/minecraft/client").canonicalFile
+        val dir = output.parentFile ?: return null
+        if (dir.parentFile != library || !label.matches(dir.name) ||
+            (dir.name != id && !dir.name.startsWith("$id-")) ||
+            output.name != "client-${dir.name}-mappings.txt") return null
+        val item = vanilla.getAsJsonObject("downloads")?.getAsJsonObject("client_mappings") ?: return null
+        val sha = item.get("sha1")?.asString?.takeIf { it.matches(Regex("[a-fA-F0-9]{40}")) } ?: return null
+        val size = item.get("size")?.asString?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+        val url = item.get("url")?.asString?.takeIf { it.startsWith("https://") } ?: return null
+        return DownloadTask(output, url, sha, size)
+    }
+
     private suspend fun runProcessors(context: Context, root: File, req: InstallRequest, zip: ZipFile, installer: File,
-                                      profile: JsonObject, tick: (String) -> Unit) {
+                                      profile: JsonObject, progress: DownloadProgress, tick: (String) -> Unit) {
         val work = File(root, ".installers/work-${req.name.hashCode().toUInt()}").apply { deleteRecursively(); mkdirs() }
         fun lib(coord: String) = File(root, "libraries/" + MavenCoord.parse(coord).path)
         val data = HashMap<String, String>()
@@ -145,11 +166,36 @@ internal object ForgeInstaller {
         }
         // 处理步骤（binarypatcher、installertools 等）多为 Java 8 编译：优先用它自己需要的最低内置 Java（不低于 17），
         // 失败再换游戏要求的 Java 重试一次。之前一律随游戏要求，26.x 的 Forge 会在 Java 25 上跑补丁步骤。
-        val gameJava = BundledJava.forMajor(maxOf(17, BundledJava.requiredMajor(GameLayout.readJson(GameLayout.versionJson(root, req.game.id)))))
+        val vanilla = GameLayout.readJson(GameLayout.versionJson(root, req.game.id))
+        val gameJava = BundledJava.forMajor(maxOf(17, BundledJava.requiredMajor(vanilla)))
         val logDir = File(root, ".installers/logs")
         try {
             steps.forEachIndexed { i, p ->
-                val outputs = p.getAsJsonObject("outputs")?.entrySet()?.associate { (k, v) -> File(expand(k)) to expand(v.asString) }.orEmpty()
+                val args = p.getAsJsonArray("args")?.map { expand(it.asString) }.orEmpty()
+                val declared = p.getAsJsonObject("outputs")?.entrySet()?.associate { (k, v) -> File(expand(k)) to expand(v.asString) }.orEmpty()
+                val mapping = mappingsTask(root, vanilla, args)?.takeIf { task ->
+                    declared.all { (file, sha) -> file.canonicalFile == task.target && sha == task.sha1 }
+                }
+                val outputs = if (mapping != null) mapOf(mapping.target to checkNotNull(mapping.sha1)) else declared
+                var transferFailure: IOException? = null
+                if (mapping != null) {
+                    val title = "下载客户端映射表（${req.game.id}）"
+                    if (GameDownloader.satisfied(mapping)) {
+                        tick("复用已校验的客户端映射表")
+                        return@forEachIndexed
+                    }
+                    tick(title)
+                    try {
+                        GameDownloader.fetchAll(listOf(mapping), req.source, progress)
+                        if (!GameDownloader.satisfied(mapping)) throw IOException("客户端映射表校验失败")
+                        tick("客户端映射表校验完成")
+                        return@forEachIndexed
+                    } catch (e: IOException) {
+                        if (e is java.io.InterruptedIOException && e !is java.net.SocketTimeoutException) throw e
+                        transferFailure = e
+                        tick("客户端映射表下载失败，改用安装器重试")
+                    }
+                }
                 fun bad() = outputs.filter { (f, sha) -> !f.isFile || GameDownloader.sha1(f) != sha }
                 if (outputs.isNotEmpty() && bad().isEmpty()) return@forEachIndexed
                 // 上次失败留下的错误产物先删掉，免得处理器跳过或在旧文件上追加。
@@ -158,7 +204,6 @@ internal object ForgeInstaller {
                 val main = JarFile(jar).use { it.manifest?.mainAttributes?.getValue("Main-Class") }
                     ?: throw IOException("安装步骤缺少主类：${jar.name}")
                 val cp = listOf(jar) + p.getAsJsonArray("classpath").map { lib(it.asString) }
-                val args = p.getAsJsonArray("args")?.map { expand(it.asString) }.orEmpty()
                 val own = classJavaMajor(jar, main)?.let { BundledJava.forMajor(maxOf(17, it)) } ?: gameJava
                 val javas = listOf(own, gameJava).distinct()
                 var error: String? = null
@@ -178,7 +223,8 @@ internal object ForgeInstaller {
                     wrong.keys.forEach { it.delete() }
                 }
                 error?.let {
-                    throw IOException("$it（已尝试 ${javas.joinToString("、") { j -> "Java ${j.major}" }}；完整日志在 minecraft/.installers/logs）")
+                    val detail = transferFailure?.let { cause -> "客户端映射表下载失败：${cause.message}。安装器重试：" }.orEmpty()
+                    throw IOException("$detail$it（已尝试 ${javas.joinToString("、") { j -> "Java ${j.major}" }}；完整日志在 minecraft/.installers/logs）")
                 }
             }
         } finally { work.deleteRecursively() }

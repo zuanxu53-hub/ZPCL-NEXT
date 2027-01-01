@@ -10,6 +10,34 @@ import org.junit.rules.TemporaryFolder
 class RustStartupLogTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun publicationRequiresCompleteStableFilesEvenWithoutLog() {
+        val home = temp.newFolder()
+        val gate = RustPublication()
+        fun put(name: String, value: String) = java.io.File(home, "resources/$name").apply {
+            parentFile!!.mkdirs()
+            writeText(value)
+        }
+        put("sunrise-resources.json", "{}")
+        put("sunrise-prepare.json", """{"output_version":9}""")
+        assertFalse(gate.ready(home, 5000))
+        put("assets/minecraft/sounds.json", "{}")
+        assertFalse(gate.ready(home, 6000))
+        put("sunrise-resources.json", """{"data":1}""")
+        assertFalse(gate.ready(home, 9100))
+        assertTrue(gate.ready(home, 12100))
+        RustGame.scheduleGeneration(home, invalidDigest = true)
+        assertFalse(gate.ready(home, 15100))
+    }
+
+    @Test fun parallelismAndProgressLabelsAreBounded() {
+        assertEquals(1, RustPreparation.jobs(8, 7000, true))
+        assertEquals(1, RustPreparation.jobs(8, 1300, false))
+        assertEquals(2, RustPreparation.jobs(6, 3500, false))
+        assertEquals(3, RustPreparation.jobs(8, 7000, false))
+        assertEquals("正在整理声音文件", RustPreparation.phase("Adding sounds"))
+        assertNull(RustPreparation.phase("private account name"))
+    }
+
     @Test fun revealAcceptsTwoGameFramesEvenWithoutLog() {
         val gate = RustRevealGate()
         val console = IntArray(576) { if (it % 10 == 0) 0xffffff else 0 }

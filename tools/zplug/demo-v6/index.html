@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>坐标簿</title><link rel="stylesheet" href="styles/main.css"></head>
+<body><main>
+<header><h1>坐标簿</h1><button id="panel">右侧栏</button><button id="toggle">入口设置</button></header>
+<section id="prefs" hidden><h2>显示位置</h2><div id="slots"></div>
+<p>在启动器中关闭的入口，需要到插件详情重新允许。</p></section>
+<div id="book">
+<section><h2>记录位置</h2>
+<form id="form">
+<div class="row"><input id="label" aria-label="地点" maxlength="20" required placeholder="地点或世界名称">
+<select id="realm" aria-label="维度"><option>主世界</option><option>下界</option><option>末地</option></select></div>
+<div class="row" id="numbers"></div>
+<button class="primary" id="save">保存并置顶</button></form></section>
+<section><h2 id="count">已保存</h2><div id="list"></div></section>
+</div><p id="status" role="status">数据仅保存在本机，Java 与 Rust 共用。</p>
+</main><script src="main.js"></script></body></html>

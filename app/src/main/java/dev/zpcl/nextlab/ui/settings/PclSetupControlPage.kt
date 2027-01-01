@@ -171,7 +171,7 @@ internal fun SetupControlPage() {
         val on = gyroReady && s.gyro
         Spacer(Modifier.height(6.dp))
         ExtraSlider("陀螺仪控制灵敏度", s.gyroSensitivity, 25..300, "%", enabled = on) { v -> update { it.copy(gyroSensitivity = v) } }
-        ExtraSlider("陀螺仪采样率", s.gyroSampleRate, 5..50, enabled = on) { v -> update { it.copy(gyroSampleRate = v) } }
+        ExtraSlider("采样间隔（越小越快）", s.gyroSampleRate, 5..50, " ms", enabled = on) { v -> update { it.copy(gyroSampleRate = v) } }
         ExtraCheck("陀螺仪数值平滑", s.gyroSmoothing, "平滑陀螺仪监测到的数值，减少抖动，但会增加延迟。", enabled = on) { v ->
             update { it.copy(gyroSmoothing = v) }
         }

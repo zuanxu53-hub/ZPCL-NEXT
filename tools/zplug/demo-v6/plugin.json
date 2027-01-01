@@ -1,0 +1,11 @@
+{
+  "api":6,"id":"dev.zpcl.waypoints","version":"1.0.0","name":"坐标簿",
+  "entry":"index.html","permissions":[],
+  "commands":[
+    {"id":"nav","position":"navigation.tabs","title":"坐标"},
+    {"id":"prefs","position":"settings.sidebar","title":"坐标簿设置"},
+    {"id":"pinned","position":"home.widgets","title":"常用坐标","subtitle":"还没有置顶坐标，打开坐标簿添加一个。"},
+    {"id":"game","position":"game.menu","title":"查看坐标"},
+    {"id":"manage","position":"plugins.tools","title":"管理坐标簿"}
+  ]
+}

@@ -58,3 +58,7 @@ BMCLAPI 使用 bangbang93 的头像 https://github.com/bangbang93
 Terracotta https://github.com/burningtnt/Terracotta/blob/694980b02c9ef3c4511f830e6554e3f12b42aef1/build/linux/icon.png
 
 QuickJS 2026-06-04 (MIT) https://bellard.org/quickjs/quickjs-2026-06-04.tar.xz SHA256 b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a
+
+0.1.4-test 的 GLFW 3.4 兼容包由 native/guest/BuildGlfw34.java 生成。使用 Mojang 版本清单列出的 LWJGL 3.4.3 core、OpenGL、OpenAL、STB、FreeType 和 3.4.1 GLFW、TinyFD 绑定，许可见包内 META-INF/LICENSE-LWJGL.md。Android 窗口桥接沿用上述 PojavLauncher 组件及本项目的输入法适配。
+
+0.1.5-test 对 SPIRV-Cross 的 spirv_cross_c.cpp 做了本地修改。使用 MobileGlues 时，在 GLSL 输出中改写生成的 uniform 实例名以避免关键字误拆。修改见 native/lwjgl34/apply_mg.py 和 mg_uniform.h，许可为 Apache-2.0。

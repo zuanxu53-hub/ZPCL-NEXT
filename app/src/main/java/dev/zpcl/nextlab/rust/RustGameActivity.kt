@@ -44,6 +44,13 @@ open class RustGameActivity : NativeActivity() {
 
     override fun onCreate(state: Bundle?) {
         val preparing = this is RustPrepareActivity
+        if (preparing) {
+            val memory = android.app.ActivityManager.MemoryInfo()
+            getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(memory)
+            val jobs = RustPreparation.jobs(Runtime.getRuntime().availableProcessors(),
+                memory.availMem / 1048576L, memory.lowMemory)
+            if (jobs > 1) Os.setenv("SUNRISE_PREPARE_JOBS", jobs.toString(), true)
+        }
         splash.logs = "内置 Java 25 已就绪，正在初始化游戏引擎。"
         val home = filesDir
         home.mkdirs()
@@ -293,7 +300,9 @@ open class RustGameActivity : NativeActivity() {
         val view = window.decorView
         if (enabled) { view.requestFocus(); view.requestPointerCapture() } else view.releasePointerCapture()
     }
-    fun keepWorking(reason: String, line: String, on: Boolean) = Unit
+    fun keepWorking(reason: String, line: String, on: Boolean) {
+        if (this is RustPrepareActivity && on) reportWork(reason, line)
+    }
     fun fileAccessAllowed() = false
     fun sunriseAndroidInstalled() = false
     fun padName(id: Int) = android.view.InputDevice.getDevice(id)?.name.orEmpty()
@@ -307,9 +316,18 @@ open class RustGameActivity : NativeActivity() {
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
     }
 
+    private val motion = RustGyro(this)
+
+    // Starling's native touch controller calls these on the game thread.
+    @Keep fun gyroscope(on: Boolean): Boolean = this !is RustPrepareActivity && motion.enable(on)
+
+    @Suppress("DEPRECATION")
+    @Keep fun takeGyro(): FloatArray = motion.turn.take(windowManager.defaultDisplay.rotation)
+
     override fun onResume() {
         super.onResume()
         resumed = true
+        motion.foreground(true)
     }
 
     @Deprecated("Activity 结果回调")
@@ -337,6 +355,7 @@ open class RustGameActivity : NativeActivity() {
 
     override fun onPause() {
         resumed = false
+        motion.foreground(false)
         startup.frame(false)
         releaseTouch()
         super.onPause()
@@ -345,6 +364,7 @@ open class RustGameActivity : NativeActivity() {
     private var pluginSession: PluginSession? = null
 
     override fun onDestroy() {
+        motion.close()
         pluginSession?.close()
         joinService?.close()
         touch?.close()

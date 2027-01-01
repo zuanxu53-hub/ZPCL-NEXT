@@ -70,7 +70,7 @@ internal class RustControl(entry: JSONObject) {
         ).map { URL(it) }
         val official = urls.first()
         try {
-            val bytes = withTimeoutOrNull(2500L) { fetch(official) }
+            val bytes = withTimeoutOrNull(if (sources.preferred == null) 2500L else 600L) { fetch(official) }
             if (bytes != null && matches(bytes)) return@coroutineScope bytes
             errors += "${official.host} 超时或校验不符"
         } catch (e: IOException) {

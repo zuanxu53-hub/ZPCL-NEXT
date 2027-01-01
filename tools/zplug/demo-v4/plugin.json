@@ -1,0 +1,8 @@
+{
+  "api": 4, "id": "zpcl.seedatlas", "version": "4.0.0", "name": "种子地图",
+  "entry": "index.html", "permissions": [],
+  "commands": [
+    {"id":"atlas","title":"查看地图","position":"game.menu"},
+    {"id":"preview","title":"打开地图","position":"plugins.tools"}
+  ]
+}

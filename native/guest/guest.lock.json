@@ -46,9 +46,9 @@
       "lwjgl-tinyfd.jar": "31a3ba0eff32c61ea1e123e7c2a2b6b2a79a0e82"
     },
     "alignedJar": {
-      "recipe": "AlignLegacyGL.java (JDK 25.0.3), inject PojavRendererInit into the matching GLCapabilities from jre_lwjgl3glfw/libs/lwjgl-opengl.jar",
+      "recipe": "AlignLegacyGL.java then ExtendGlfw.java (JDK 25.0.3), add platform and IME methods and inject PojavRendererInit into the matching GLCapabilities from jre_lwjgl3glfw/libs/lwjgl-opengl.jar",
       "bindingSha256": "acc48e0eaa8eea0e9a4c16c371874c912afd3a5f83a9ea9bb28df91372e2c8c2",
-      "size": 2969062, "sha256": "b02c38e3c3738843920e58cb7e08d3e8550ed33ef02378db5bc9f3a22bbbd4bc"
+      "size": 2972471, "sha256": "7c7f240fd42eefc08eda3c336b082a844b6de0e66afb22356c2d1918a4e352b9"
     },
     "jar": {
       "path": "app_pojavlauncher/src/main/assets/components/lwjgl3/lwjgl-glfw-classes.jar",

@@ -40,6 +40,8 @@ class LauncherUpdateTest {
         .put("assets", JSONArray(assets.toList()))
 
     @Test fun numericVersions() {
+        assertTrue(LauncherUpdate.newer("v0.1.1", "0.1.1-test"))
+        assertFalse(LauncherUpdate.newer("v0.1", "0.1.1-test"))
         assertTrue(LauncherUpdate.newer("v1.10.0","1.9.9"))
         assertFalse(LauncherUpdate.newer("1.2.3","1.2.3"))
         assertTrue(LauncherUpdate.newer("0.19.63","0.19.63-lab"))

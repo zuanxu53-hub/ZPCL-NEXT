@@ -1,0 +1,16 @@
+{
+  "api": 7,
+  "id": "dev.zpcl.quizweb",
+  "name": "下载十连问 · V7",
+  "version": "1.0.0",
+  "entry": "index.html",
+  "permissions": [],
+  "commands": [
+    {
+      "id": "quiz",
+      "title": "下载十连问",
+      "position": "plugins.tools",
+      "triggers": ["launcher.started"]
+    }
+  ]
+}

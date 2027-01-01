@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>种子地图</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#193654;background:#f5f9fe;font:14px system-ui,sans-serif;display:flex;height:100vh;overflow:hidden}
+aside{background:white;padding:15px;width:246px;overflow:auto;border-right:1px solid #d3e1ed}
+h1{font-size:20px;letter-spacing:1px;margin:0 0 12px;color:#1262ae}
+button,input,select{font:inherit;min-width:0;width:100%;padding:8px 9px;background:white;color:inherit;border-radius:6px;border:1px solid #cbdceb}
+input:focus,select:focus,button:focus-visible{outline:2px solid #2286e7}
+button{cursor:pointer;font-weight:600}button:active{background:#dcecff}
+label{display:block;margin:8px 0 4px;font-size:12px;color:#547089}
+.pair{display:flex;gap:8px}.pair>div{width:50%}
+#draw{margin:10px 0 0;color:white;background:#116ecb;border:0}
+p{font-size:12px;line-height:1.6;color:#58718a;margin:9px 0}#error{color:#b73824}
+main{position:relative;flex:1;min-width:0;overflow:hidden;background:#f2f7fb}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.hud{position:absolute;background:#fffffff2;border-radius:7px;border:1px solid #d6e2ec;box-shadow:0 2px 8px #1540660d;font-size:12px;padding:8px 10px;pointer-events:none}
+#info{left:12px;top:12px;max-width:calc(100% - 75px);line-height:1.55}
+#target{left:12px;bottom:12px;max-width:calc(100% - 75px);line-height:1.65}
+nav{position:absolute;right:12px;top:12px;display:grid;gap:6px}nav button{width:40px;height:40px;padding:0;font-size:20px;color:#136cc2}
+#legend{display:grid;grid-template-columns:1fr 1fr;gap:7px;font-size:12px}i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
+#edit{display:none}#blank{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;color:#506d89;pointer-events:none;min-width:135px}
+@media(max-width:580px){aside{position:absolute;inset:0 auto 0 0;width:min(275px,100%);z-index:2;box-shadow:6px 0 40px #17344826}body.ready aside{display:none}#edit{display:block;font-size:13px}}
+@media(max-height:420px){aside{padding:9px 13px}h1{font-size:16px;margin-bottom:5px}input,select,button{padding:6px}label{margin-top:4px}}
+</style></head>
+<body><aside>
+<h1>种子地图</h1>
+<form id="form">
+<select id="edition" aria-label="版本"><option value="java">Java 1.21 · 主世界</option><option value="rust">Rust 26.3 · 主世界</option></select>
+<label for="seed">世界种子</label><input id="seed" placeholder="输入 /seed 的结果" maxlength="20" autocomplete="off">
+<div class="pair"><div><label for="x">X 坐标</label><input id="x" value="0" maxlength="10"></div><div><label for="z">Z 坐标</label><input id="z" value="0" maxlength="10"></div></div>
+<label for="layer">图层</label><select id="layer"></select>
+<button id="draw">生成地图</button><p id="error" role="alert"></p>
+</form><div id="legend"></div>
+<p>拖动平移，双指缩放。点标记查看坐标和距离。结构仅为候选点，未核验群系和地形。</p>
+</aside><main>
+<canvas id="map"></canvas><div id="blank">输入世界种子<br>查看附近的结构与区块</div>
+<div class="hud" id="info">北 ↑　东 →</div>
+<div class="hud" id="target" hidden></div>
+<nav><button id="edit">设置</button><button id="plus" aria-label="放大">＋</button><button id="minus" aria-label="缩小">−</button><button id="reset" aria-label="回到输入位置">⌖</button></nav>
+</main>
+<script>
+// Offline Java 1.21 and Starling 0.9.3 / Rust 26.3 placement. No game files or network calls.
+// Reference parameters: https://github.com/Cubitect/cubiomes/blob/master/finders.c
+const layers = {
+  "史莱姆区块": null,
+  "村庄": [34,26,10387312],
+  "试炼密室": [34,22,94251327],
+  "远古城市": [24,16,20083232],
+  "林地府邸": [80,60,10387319,true],
+  "海底神殿": [32,27,10387313,true],
+  "沉船": [24,20,165745295],
+  "海底废墟": [20,12,14357621],
+  "沙漠神殿": [32,24,14357617],
+  "丛林神庙": [32,24,14357619],
+  "女巫小屋": [32,24,14357620],
+  "雪屋": [32,24,14357618],
+  "废弃传送门": [40,25,34222645],
+  "古迹废墟": [34,26,83469867]
+}
+// 26.3 structure_set, with legacy frequency and exclusion checks below.
+const rustLayers = {
+  "史莱姆区块": null,
+  "掩埋宝藏": [1,1,0],
+  "村庄": [34, 26, 10387312],
+  "试炼密室": [34, 22, 94251327],
+  "远古城市": [24, 16, 20083232],
+  "林地府邸": [80, 60, 10387319, true],
+  "海底神殿": [32, 27, 10387313, true],
+  "沉船": [24, 20, 165745295],
+  "海底废墟": [20, 12, 14357621],
+  "沙漠神殿": [32, 24, 14357617],
+  "丛林神庙": [32, 24, 14357619],
+  "女巫小屋": [32, 24, 14357620],
+  "雪屋": [32, 24, 14357618],
+  "废弃传送门": [40, 25, 34222645],
+  "古迹废墟": [34, 26, 83469867],
+  "废弃营地": [37, 29, 91231127],
+  "掠夺者前哨站": [32, 24, 165745296]
+}
+const overview = "探索总览"
+const options = rust => [overview,...Object.keys(rust ? rustLayers : layers)]
+const featured = ["村庄","试炼密室","远古城市","废弃传送门"]
+const limit = 29999983
+const clamp = n => Math.max(-limit,Math.min(limit,n))
+const chunk = x => Math.floor(x/16)
+
+function random(seed) {
+  let s = (seed ^ 25214903917n) & 281474976710655n
+  return n => {
+    let bits, m
+    do {
+      s = (s*25214903917n+11n) & 281474976710655n
+      bits = Number(s >> 17n)
+      if ((n & (n-1)) === 0) return Math.floor(bits*n/2147483648)
+      m = bits % n
+    } while (bits-m+n-1 >= 2147483648)
+    return m
+  }
+}
+
+// Java int products wrap before widening. The Z squared multiplier is long.
+function slime(seed,x,z) {
+  const i = Math.imul
+  const offset = BigInt(i(i(x,x),4987142)) + BigInt(i(x,5947611)) +
+    BigInt(i(z,z))*4392871n + BigInt(i(z,389711))
+  return random((seed+offset)^987234911n)(10) === 0
+}
+
+function locate(seed,layer,rx,rz,rust=false) {
+  const [spacing,range,salt,tri] = (rust ? rustLayers : layers)[layer]
+  const next = random(seed+BigInt(rx)*341873128712n+BigInt(rz)*132897987541n+BigInt(salt))
+  const offset = () => tri ? Math.floor((next(range)+next(range))/2) : next(range)
+  return [(rx*spacing+offset())*16+8,(rz*spacing+offset())*16+8]
+}
+
+function treasure(seed,x,z) {
+  const draw = random(seed+341873128712n*BigInt(x)+132897987541n*BigInt(z)+10387320n)
+  return draw(16777216)/16777216 < Math.fround(0.01)
+}
+
+function allowOutpost(seed,x,z) {
+  const next = random(seed ^ BigInt((x>>4)^((z>>4)<<4)))
+  next(2) // Advance one LegacyRandom step before the frequency test.
+  if (next(5)!==0) return false
+  const spacing=rustLayers["村庄"][0]
+  for(let a=Math.floor((x-10)/spacing);a<=Math.floor((x+10)/spacing);a++)
+    for(let b=Math.floor((z-10)/spacing);b<=Math.floor((z+10)/spacing);b++) {
+      const [vx,vz]=locate(seed,"村庄",a,b,true)
+      if (Math.abs(chunk(vx)-x)<=10 && Math.abs(chunk(vz)-z)<=10) return false
+    }
+  return true
+}
+
+
+const $=id=>document.getElementById(id),canvas=$('map'),g=canvas.getContext('2d')
+const colors=['#d77c18','#1977c9','#8156c6','#d54d62']
+let seed=null,rust=false,layer=overview,x=0,z=0,ox=0,oz=0,k=1,W,H,points=[],focus=null,frame=0
+function groups(){return layer===overview?featured:[layer]}
+function dense(){return layer==="史莱姆区块"||layer==="掩埋宝藏"}
+function color(l){return l==="史莱姆区块"?"#149276":colors[Math.max(0,featured.indexOf(l))]}
+function legend(){
+ $('legend').replaceChildren()
+ for(const l of groups()){
+  const a=document.createElement("span"),i=document.createElement("i")
+  i.style.background=color(l)
+  a.append(i,l);$('legend').append(a)
+ }
+}
+function version(){
+ rust=$("edition").value==="rust"
+ $('layer').replaceChildren(...options(rust).map(l=>new Option(l,l)))
+ layer=overview;legend();seed=null;focus=null;$('target').hidden=true;$('blank').hidden=false
+ $('info').textContent='北 ↑　东 →';refresh()
+}
+function refresh(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;paint()})}
+function paint(){
+ W=canvas.clientWidth;H=canvas.clientHeight
+ if(!W||!H)return
+ const dpr=Math.min(devicePixelRatio||1,2)
+ if(canvas.width!==Math.round(W*dpr)||canvas.height!==Math.round(H*dpr)){
+   canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr)
+ }
+ g.setTransform(dpr,0,0,dpr,0,0)
+ g.fillStyle='#f2f7fb';g.fillRect(0,0,W,H)
+ k=Math.max(k,Math.max(W,H)/(dense()?1024:4800))
+ let step=16
+ while(step*k<30)step*=2
+ const left=x-W/(2*k),top=z-H/(2*k),right=left+W/k,bottom=top+H/k
+ const X=v=>(v-left)*k,Z=v=>(v-top)*k
+ g.font='11px system-ui';g.textAlign='left';g.fillStyle='#617e98'
+ for(let axis=0;axis<2;axis++){
+  const start=axis?top:left,end=axis?bottom:right
+  for(let n=Math.ceil(start/step)*step;n<=end;n+=step){
+   const p=Math.round(axis?Z(n):X(n))+.5
+   g.strokeStyle=n===0?'#90b0ca':n%(step*4)?'#deebf4':'#c0d5e6'
+   g.beginPath();g.moveTo(axis?0:p,axis?p:0);g.lineTo(axis?W:p,axis?p:H);g.stroke()
+   if(n%(step*4)===0)g.fillText(n,axis?4:p+3,axis?p-3:H-4)
+  }
+ }
+ points=[]
+ if(seed===null)return
+ function place(a,b,l){
+  const px=X(a),py=Z(b)
+  if(px< -14||py< -14||px>W+14||py>H+14||Math.abs(a)>limit||Math.abs(b)>limit)return
+  points.push({a,b,l,px,py})
+  g.fillStyle=color(l)
+  if(l==="史莱姆区块"){g.fillRect(px-8*k+1,py-8*k+1,16*k-2,16*k-2);return}
+  g.beginPath();g.arc(px,py,11,0,2*Math.PI);g.fill();g.strokeStyle='white';g.lineWidth=2;g.stroke();g.lineWidth=1
+  g.fillStyle='white';g.font='bold 12px system-ui';g.textAlign='center';g.fillText(l[0],px,py+4)
+ }
+ for(const l of groups()){
+  if(dense()){
+   for(let a=chunk(left);a<=chunk(right);a++)for(let b=chunk(top);b<=chunk(bottom);b++){
+    if(l==="掩埋宝藏"){if(treasure(seed,a,b))place(a*16+9,b*16+9,l)}
+    else if(slime(seed,a,b))place(a*16+8,b*16+8,l)
+   }
+  } else {
+   const spacing=(rust?rustLayers:layers)[l][0]*16
+   for(let i=Math.floor(left/spacing);i<=Math.floor(right/spacing);i++)for(let j=Math.floor(top/spacing);j<=Math.floor(bottom/spacing);j++){
+    const [a,b]=locate(seed,l,i,j,rust)
+    if(l!=="掠夺者前哨站"||allowOutpost(seed,chunk(a),chunk(b)))place(a,b,l)
+   }
+  }
+ }
+ g.beginPath();g.arc(X(ox),Z(oz),6,0,2*Math.PI);g.fillStyle='#0b63ce';g.fill();g.strokeStyle='white';g.lineWidth=2;g.stroke()
+ if(focus){
+  g.strokeStyle='#143a60';g.beginPath();g.arc(X(focus.a),Z(focus.b),15,0,2*Math.PI);g.stroke()
+ }
+ g.lineWidth=1
+ $('info').textContent='北 ↑　X '+Math.round(x)+'　Z '+Math.round(z)+'　每格 '+step+' 方块'
+ $('target').hidden=false
+ $('target').textContent=focus?focus.l+'　X '+focus.a+'　Z '+focus.b+'　距输入位置 '+Math.round(Math.hypot(focus.a-ox,focus.b-oz))+' 格':'蓝点为输入位置　·　图内 '+points.length+' 处'
+}
+function center(){
+ x=ox;z=oz;focus=null;k=Math.max(0.15,Math.min(canvas.clientWidth,canvas.clientHeight)/(dense()?208:1024));refresh()
+}
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ const raw=$('seed').value.trim(),a=Number($('x').value),b=Number($('z').value)
+ if(!/^[+-]?\d{1,19}$/.test(raw)||BigInt(raw)<-9223372036854775808n||BigInt(raw)>9223372036854775807n){$('error').textContent='请输入有效的 64 位整数种子';return}
+ if(![a,b].every(v=>Number.isInteger(v)&&Math.abs(v)<=limit)){$('error').textContent='请输入有效的整数坐标';return}
+ $('error').textContent='';seed=BigInt(raw);ox=a;oz=b;layer=$('layer').value
+ if(window.ZPCL){
+  records[$('edition').value]={seed:raw,x:a,z:b,layer}
+  ZPCL.save(records)
+ }
+ document.body.classList.add('ready');$('blank').hidden=true;legend();center()
+}
+$('layer').onchange=()=>{const old=dense();layer=$('layer').value;focus=null;legend();if(old!==dense())k=dense()?2:.45;refresh()}
+$('edit').onclick=()=>document.body.classList.remove('ready')
+function zoom(f,u=W/2,v=H/2){
+ const next=Math.max(Math.max(W,H)/(dense()?1024:4800),Math.min(12,k*f))
+ x=clamp(x+(u-W/2)*(1/k-1/next));z=clamp(z+(v-H/2)*(1/k-1/next));k=next;refresh()
+}
+$('plus').onclick=()=>zoom(1.55);$('minus').onclick=()=>zoom(1/1.55);$('reset').onclick=center
+canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.002),e.offsetX,e.offsetY)}
+const pointers=new Map()
+let tap=null
+function gesture(){
+ const [a,b]=pointers.values()
+ return b?[(a[0]+b[0])/2,(a[1]+b[1])/2,Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1]))]:[...a,1]
+}
+canvas.onpointerdown=e=>{
+ canvas.setPointerCapture(e.pointerId)
+ pointers.set(e.pointerId,[e.offsetX,e.offsetY]);tap=pointers.size===1?gesture():null
+}
+canvas.onpointermove=e=>{
+ if(!pointers.has(e.pointerId))return
+ const [u,v,d]=gesture()
+ pointers.set(e.pointerId,[e.offsetX,e.offsetY])
+ const [a,b,r]=gesture()
+ if(tap&&Math.hypot(a-tap[0],b-tap[1])>5)tap=null
+ x=clamp(x-(a-u)/k);z=clamp(z-(b-v)/k);zoom(r/d,a,b)
+}
+canvas.onpointerup=e=>{
+ pointers.delete(e.pointerId)
+ if(tap&&seed!==null){
+  let best=Infinity;focus=null
+  for(const h of points){
+    const dx=Math.abs(h.px-e.offsetX),dy=Math.abs(h.py-e.offsetY),d=Math.hypot(dx,dy)
+    if((h.l==="史莱姆区块"?Math.max(dx,dy)<=8*k:d<19)&&d<best){best=d;focus=h}
+  }
+  refresh()
+ }
+ tap=null
+}
+canvas.onpointercancel=e=>{pointers.delete(e.pointerId);tap=null}
+window.addEventListener("resize",refresh)
+const records={}
+function restore(){
+ version()
+ const last=records[$('edition').value]
+ $('seed').value=last?.seed??''
+ $('x').value=last?.x??0
+ $('z').value=last?.z??0
+ if(last&&options(rust).includes(last.layer)) $('layer').value=layer=last.layer
+ legend()
+ document.body.classList.remove('ready')
+}
+$('edition').onchange=restore
+window.addEventListener('zpclready',()=>{
+ for(const edition of ['java','rust']) if(ZPCL.state[edition]) records[edition]=ZPCL.state[edition]
+ if(ZPCL.game) $('edition').value=ZPCL.game
+ restore()
+ if($('seed').value) $('draw').click()
+})
+version()
+</script></body></html>

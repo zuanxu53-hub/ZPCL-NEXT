@@ -3,6 +3,20 @@
  */
 #include <jni.h>
 #include <stdint.h>
+#include <malloc.h>
+#include <sys/prctl.h>
+
+/* Called only before loading the affected embedded JRE in the disposable game
+ * process. Preserve hardware MTE and fail closed on unknown kernel state. */
+JNIEXPORT jint JNICALL Java_dev_zpcl_nextlab_EmbeddedJvm_applyJava17TagCompat(
+        JNIEnv *env, jobject receiver) {
+    int flags = prctl(PR_GET_TAGGED_ADDR_CTRL, 0L, 0L, 0L, 0L);
+    if (flags < 0) return -1;
+    if (flags & PR_MTE_TCF_MASK) return -2;
+    if (!(flags & PR_TAGGED_ADDR_ENABLE)) return 0;
+    return mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE) ? 1 : -3;
+}
+
 #include <dlfcn.h>
 #include <string.h>
 #include <sys/stat.h>

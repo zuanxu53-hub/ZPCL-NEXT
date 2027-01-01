@@ -1,0 +1,12 @@
+{
+  "api":3, "name":"游玩手账", "id":"dev.zpcl.journal", "entry":"main.js", "version":"3.0.0",
+  "permissions":[],
+  "events":["game.started","game.exited","download.finished","game.crashed"],
+  "files":["screenshots","resourcepacks","shaderpacks"],
+  "provides":true,
+  "commands":[
+    {"id":"report","title":"游玩手账","position":"plugins.tools"},
+    {"id":"home","title":"游玩手账","position":"home.cards"},
+    {"id":"stats","title":"游玩统计","position":"game.menu"}
+  ]
+}

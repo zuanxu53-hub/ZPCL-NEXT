@@ -1,0 +1,16 @@
+*{box-sizing:border-box}
+body{margin:0;background:#edf4fb;color:#26384a;font:15px/1.55 system-ui,sans-serif}
+main{margin:auto;max-width:860px;padding:18px}
+header,.row,.item,label{display:flex;align-items:center;gap:10px}
+header{margin:0 0 14px}h1{font-size:21px;margin:0;flex:1}
+h2{margin:0 0 10px;font-size:15px;color:#126bc0}
+section{background:#fff;border:1px solid #e1ebf4;border-radius:7px;padding:16px 20px;margin-top:12px}
+input,button,select{font:inherit;border:1px solid #b4cde4;background:white;border-radius:5px;padding:7px 11px;color:inherit;min-width:0}
+input{flex:1}input:focus,select:focus{outline:2px solid #1683df}
+button{color:#096cbe;cursor:pointer}button:active,.primary{background:#116fc4;color:white;border-color:#116fc4}
+#numbers{margin:10px 0}.primary{width:100%}
+.item,label{padding:10px 0}.item+.item,label+label{border-top:1px solid #e9eef3}
+.item div,label span{flex:1;min-width:0;overflow-wrap:anywhere}
+.item small,p{display:block;color:#60788e;font-size:13px}label input{flex:none;width:19px;height:19px;accent-color:#0873ca}
+.item:first-child strong{color:#126bc0}
+@media(max-width:520px){main{padding:10px}section{padding:12px}button{padding:6px 9px}header,.item,.row{gap:6px}}

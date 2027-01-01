@@ -19,8 +19,9 @@ internal class GameGyro(private val context: Context, private val sink: (Float, 
     private val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private var setup = ControlSetup()
     private var lastNs = 0L
-    private val histX = ArrayDeque<Float>()
-    private val histY = ArrayDeque<Float>()
+    private val histX = GyroFilter()
+    private val histY = GyroFilter()
+    private val window = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var running = false
 
     fun start(s: ControlSetup) {
@@ -28,7 +29,7 @@ internal class GameGyro(private val context: Context, private val sink: (Float, 
         setup = s
         if (!s.gyro) return
         val gyro = sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) ?: return
-        running = sensors.registerListener(this, gyro, s.gyroSampleRate * 1000)
+        running = sensors.registerListener(this, gyro, s.gyroSampleRate * 1000, 0)
     }
 
     fun stop() {
@@ -39,12 +40,18 @@ internal class GameGyro(private val context: Context, private val sink: (Float, 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onSensorChanged(e: SensorEvent) {
+        if (!running || e.timestamp <= lastNs) return
         val prev = lastNs
         lastNs = e.timestamp
-        if (prev == 0L) return
-        val dt = ((e.timestamp - prev) / 1e9f).coerceIn(0f, 0.1f)
+        if (prev == 0L || e.timestamp - prev > 100_000_000L ||
+            android.os.SystemClock.elapsedRealtimeNanos() - e.timestamp > 100_000_000L) {
+            histX.clear()
+            histY.clear()
+            return
+        }
+        val dt = (e.timestamp - prev) / 1e9f
         @Suppress("DEPRECATION")
-        val rotation = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+        val rotation = window.defaultDisplay.rotation
         val gx = e.values[0]; val gy = e.values[1]
         // 屏幕坐标下的「绕竖直轴（偏航）」与「绕水平轴（俯仰）」角速度
         val (yaw, pitch) = when (rotation) {
@@ -59,15 +66,10 @@ internal class GameGyro(private val context: Context, private val sink: (Float, 
         if (setup.gyroInvertX) dx = -dx
         if (setup.gyroInvertY) dy = -dy
         if (setup.gyroSmoothing) {
-            dx = smooth(histX, dx); dy = smooth(histY, dy)
+            dx = histX.add(dx, setup.gyroSmoothingWindow)
+            dy = histY.add(dy, setup.gyroSmoothingWindow)
         }
         sink(dx, dy)
-    }
-
-    private fun smooth(h: ArrayDeque<Float>, v: Float): Float {
-        h.addLast(v)
-        while (h.size > setup.gyroSmoothingWindow) h.removeFirst()
-        return h.sum() / h.size
     }
 
     companion object {
@@ -75,5 +77,31 @@ internal class GameGyro(private val context: Context, private val sink: (Float, 
 
         fun available(context: Context): Boolean =
             (context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager)?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+    }
+}
+
+// Normalized geometric FIR. Most of each delta is sent immediately and
+// the remainder is conserved over the following samples, including at startup.
+internal class GyroFilter {
+    private val history = FloatArray(10)
+    private var cursor = 0
+    fun clear() {
+        history.fill(0f)
+        cursor = 0
+    }
+    fun add(value: Float, window: Int): Float {
+        history[cursor] = value
+        var sum = 0f
+        var weights = 0f
+        var weight = 1f
+        var i = cursor
+        repeat(window.coerceIn(2, history.size)) {
+            sum += history[i] * weight
+            weights += weight
+            weight *= 0.4f
+            i = if (i == 0) history.lastIndex else i - 1
+        }
+        cursor = (cursor + 1) % history.size
+        return sum / weights
     }
 }

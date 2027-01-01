@@ -58,6 +58,12 @@ object EmbeddedJvm {
             listOf("-XX:-UseBlockZeroing")
         else emptyList()
 
+    internal fun needsJava17TagCompat(sdk: Int, model: String, runtime: String, game: Boolean) =
+        game && sdk == 36 && model.equals("V2506A", ignoreCase = true) &&
+            runtime == "jre17-arm64-ab455cd282c1"
+
+    private external fun applyJava17TagCompat(): Int
+
     private fun start(javaHome: File, arguments: List<String>, workingDirectory: File?, version: Boolean, graphics: Graphics): Int {
         check(gameProcess()) { "JVM 只能在独立的 :game 进程运行" }
         check(Looper.myLooper() !== Looper.getMainLooper()) { "JVM 不可占用 Android 主线程" }
@@ -112,6 +118,16 @@ object EmbeddedJvm {
         val argv = (listOf("java", "-Djava.home=${home.path}", "-Djava.io.tmpdir=${cache.path}", "-Duser.home=${cwd.path}") + runtimeFlags(home) + args).toTypedArray()
         check(used.compareAndSet(false, true)) { "每个 :game 进程只能启动一次 JVM，请先结束旧进程" }
         System.loadLibrary("pojavexec_headless")
+        if (needsJava17TagCompat(Build.VERSION.SDK_INT, Build.MODEL, home.name, graphics.onExit != null)) {
+            val result = when (applyJava17TagCompat()) {
+                1 -> "applied"
+                0 -> "tagged addressing inactive"
+                -2 -> "hardware MTE active, unchanged"
+                -3 -> "allocator rejected change"
+                else -> "kernel state unavailable"
+            }
+            graphics.log("[Launcher] Java 17 heap tag compatibility: $result")
+        }
         // JLI 会读取环境；Bionic 不一定重新读 LD_LIBRARY_PATH，所以另按绝对路径全局预加载。
         listOf("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "JDK_ALTERNATE_VM", "CLASSPATH", "_JAVA_LAUNCHER_DEBUG").forEach(Os::unsetenv)
         Os.setenv("JAVA_HOME", home.path, true)

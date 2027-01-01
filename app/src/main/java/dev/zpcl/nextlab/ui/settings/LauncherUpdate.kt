@@ -29,7 +29,7 @@ internal object LauncherUpdate {
 
     data class Release(val tag: String, val notes: String, val url: String, val size: Long, val hash: String)
     private fun version(name: String): List<Int> {
-        val match = Regex("""[vV]?(\d+(?:\.\d+){1,3})(?:-lab)?""").matchEntire(name)
+        val match = Regex("""[vV]?(\d+(?:\.\d+){1,3})(?:-lab|-test)?""").matchEntire(name)
             ?: error("无法识别版本号 $name，请查看发布页。")
         return match.groupValues[1].split('.').map { it.toInt() } + List(3) { 0 }
     }
@@ -37,7 +37,7 @@ internal object LauncherUpdate {
         val a = version(tag)
         val b = version(current)
         for (i in 0..3) if (a[i] != b[i]) return a[i] > b[i]
-        return current.endsWith("-lab") && !tag.endsWith("-lab")
+        return (current.endsWith("-lab") || current.endsWith("-test")) && !tag.contains('-')
     }
 
     internal fun parse(json: JSONObject, current: String): Release? {

@@ -47,17 +47,27 @@ internal object RustGame {
     fun hasSounds(home: File) = File(home, "resources/assets/minecraft/sounds.json").length() > 0
     fun ready(home: File) = !needsGeneration(home) && readyMarker(home).isFile
 
-    suspend fun verifyControls(context: Context, repair: Boolean, onProgress: suspend (RustControlProgress) -> Unit = {}) = withContext(Dispatchers.IO) {
+    suspend fun verifyControls(context: Context, repair: Boolean, prefetch: Boolean = false, onProgress: suspend (RustControlProgress) -> Unit = {}) = withContext(Dispatchers.IO) {
         val manifest = JSONObject(context.assets.open("rust-controls.json").bufferedReader().use { it.readText() })
         val files = manifest.getJSONArray("files")
-        val dir = File(home(context), "resources/assets/minecraft/textures/gui/bedrock")
+        // Keep prefetched textures outside the directory atomically replaced by Sunrise.
+        val installed = File(home(context), "resources/assets/minecraft/textures/gui/bedrock")
+        val cache = File(context.cacheDir, "rust-controls/26.3-093")
+        val dir = if (prefetch) cache else installed
+        val alternate = if (prefetch) installed else cache
         val total = files.length()
         val missing = mutableListOf<RustControl>()
         if (repair) onProgress(RustControlProgress("正在检查触控资源", 0, total))
         for (i in 0 until total) {
             ensureActive()
             val entry = RustControl(files.getJSONObject(i))
-            if (!entry.valid(File(dir, entry.path))) missing += entry
+            if (!entry.valid(File(dir, entry.path))) {
+                val other = File(alternate, entry.path)
+                val local = if (repair && other.length() == entry.size.toLong()) try {
+                    other.inputStream().use { entry.read(it) }
+                } catch (_: java.io.IOException) { null } else null
+                if (local == null) missing += entry else entry.install(dir, local)
+            }
             if (repair && ((i + 1) % 10 == 0 || i + 1 == total)) {
                 onProgress(RustControlProgress("已检查 ${i + 1} 个触控文件", i + 1 - missing.size, total))
             }

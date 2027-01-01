@@ -113,6 +113,16 @@ internal fun PclDownloadManagerPage(modifier: Modifier = Modifier) {
                 extractProgress + listOfNotNull(rust?.fileFraction)
             // PageSpeedLeft 的行比例：1* | 块 | 0.6* | 块 | 0.6* | 块 | 1*
             Spacer(Modifier.weight(1f))
+            val conversion = rust?.conversion
+            if (conversion != null && parts.size == 1) {
+                ManagerStat("安装阶段", "资源转换")
+                Spacer(Modifier.weight(0.6f))
+                ManagerStat("已用时间", "%d:%02d".format(conversion.seconds / 60, conversion.seconds % 60))
+                Spacer(Modifier.weight(0.6f))
+                val textures = rust.prefetched
+                if (textures != null) ManagerStat("触控贴图", "${textures.done} / ${textures.total}")
+                else ManagerStat("转换进程", "运行中")
+            } else {
             ManagerStat(if (rust?.controls != null) "触控资源进度" else "总进度", when {
                 rust?.controls != null -> "${rust.controls.percent} %"
                 rust?.stage != null -> "处理中"
@@ -124,6 +134,7 @@ internal fun PclDownloadManagerPage(modifier: Modifier = Modifier) {
                 (if (packStage is ModpackStage.Running) ModpackSession.speed else 0L)))
             Spacer(Modifier.weight(0.6f))
             ManagerStat("剩余文件", "${(running?.let { (it.total - it.done).coerceAtLeast(0) } ?: 0) + (packStage as? ModpackStage.Running)?.remaining.orZero() + (rust?.remaining ?: 0) + files.count { it.state == FileJobState.Running } + extractJobs.sumOf { (it.steps.size - it.currentStep).coerceAtLeast(0) }}")
+            }
             Spacer(Modifier.weight(1f))
         }
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 25.dp, top = 25.dp, end = 25.dp, bottom = 10.dp)) {
@@ -376,7 +387,18 @@ private fun RustTaskCard(task: RustTransfer) {
             if (controls != null) SpeedPercent(controls.percent.toLong())
             else if (task.stage != null) LoadingDots()
         }
-        if (controls != null) {
+        val converting = task.conversion
+        if (converting != null) {
+            val output = converting.written?.takeIf { it > 0 }?.let {
+                "  ·  转换进程已写入 %.1f MiB".format(it / 1048576.0)
+            }.orEmpty()
+            PclText("本地转换中  ·  已用时 ${converting.seconds} 秒$output",
+                Modifier.padding(top = 8.dp), color = pclPalette.gray2, fontSize = 12)
+            task.prefetched?.let {
+                PclText("${it.label}  ·  已就绪 ${it.done} / ${it.total}",
+                    Modifier.padding(top = 4.dp), color = pclPalette.gray2, fontSize = 12)
+            }
+        } else if (controls != null) {
             PclText("触控资源已就绪 ${controls.done} / ${controls.total}  ·  剩余 ${controls.remaining} 个  ·  已用时 ${task.elapsed} 秒",
                 Modifier.padding(top = 8.dp), color = pclPalette.gray2, fontSize = 12)
         } else if (task.total > 0 && task.stage == null) {

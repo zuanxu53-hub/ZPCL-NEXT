@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>启动游戏打开哔哩哔哩</title>
+<style>
+body{background:#eff6fd;color:#26364b;font:15px/1.7 sans-serif;margin:0;padding:16px}
+main{max-width:520px;margin:auto;background:white;border-radius:9px;padding:18px 22px}
+h1{font-size:21px;margin:0;color:#0870c9}p{margin:10px 0}
+button{font:inherit;color:#086bc1;border:1px solid #3684c9;border-radius:5px;background:white;padding:5px 14px;margin:4px}
+button:first-of-type{background:#086bc1;color:white}
+</style>
+<main><h1>游戏启动时打开 B 站</h1>
+<p>启动 Java 或 Rust 游戏后会打开哔哩哔哩首页。按系统返回键可回到游戏。</p>
+<p>如需关闭自动跳转，请在插件管理中停用此插件。</p>
+<button id="open">打开 B 站</button><button id="mini">小窗查看</button><button id="back">关闭</button>
+<p id="hint">自动跳转需要 ZPCL NEXT 插件框架 V4.1。</p></main>
+<script>
+addEventListener('zpclready',()=>{
+ if(!ZPCL.openLink)return
+ document.getElementById('hint').hidden=true
+ document.getElementById('open').onclick=()=>ZPCL.openLink(0)
+ document.getElementById('mini').onclick=()=>ZPCL.resize(460,310)
+ document.getElementById('back').onclick=()=>ZPCL.close()
+})
+</script></html>

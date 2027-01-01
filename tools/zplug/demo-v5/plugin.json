@@ -1,0 +1,14 @@
+{
+  "api": 5, "id":"dev.zpcl.toolkit", "version":"1.0.0", "name":"游戏工具箱",
+  "entry":"index.html",
+  "permissions":["game.read","instance.read","mods.read","worlds.read","worlds.backup","worlds.requestPlay"],
+  "events":["game.started","download.finished","version.changed"],
+  "provides":true,
+  "commands":[
+    {"id":"tools","title":"打开工具箱","position":"plugins.tools"},
+    {"id":"session","title":"本次游玩","position":"game.menu"},
+    {"id":"worlds","title":"存档备份","position":"version.saves.actions"},
+    {"id":"instance","title":"实例统计","position":"version.overview.actions"},
+    {"id":"home","title":"游戏工具箱","position":"home.cards","subtitle":"查看游玩统计、备份存档或记下坐标"}
+  ]
+}

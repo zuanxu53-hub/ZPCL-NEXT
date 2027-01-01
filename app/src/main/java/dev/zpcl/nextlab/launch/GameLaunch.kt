@@ -34,7 +34,7 @@ internal data class LaunchDirs(
     val nativeDir: File,
     val cacheDir: File,
     val lwjglJar: File,
-    /** 26.3 起（lwjgl-sdl）：LWJGL 3.4.3 与 SDL3 所在的私有目录；没有则为 null。 */
+    /** GLFW 3.4 与 SDL 版本：LWJGL 3.4.3 与 SDL3 所在的私有目录；没有则为 null。 */
     val lwjgl34: File? = null,
     /** 仅含 org.lwjgl.system.Library 补丁的合并 LWJGL 3.4 JAR，同属 org.lwjgl 自动模块。 */
     val patchedLwjglModule: File? = null,
@@ -125,7 +125,11 @@ internal object GameLaunch {
         if (modern && dirs.lwjgl34 == null) throw IOException("版本 ${profile.id} 需要 SDL3 运行库，但启动器没有准备好")
         // Forge/ModLauncher 会把 LWJGL 放进 JPMS 模块层；补丁必须并入 org.lwjgl 模块，不能另放 boot module。
         val patchedModule = dirs.patchedLwjglModule
-        val classpath = profile.classpath(dirs.gameRoot, dirs.lwjglJar, patchedModule)
+        val glfwJar = if (profile.usesGlfw34) {
+            val runtime = dirs.lwjgl34 ?: throw IOException("版本 ${profile.id} 需要 LWJGL 3.4 GLFW 运行库")
+            File(runtime, "lwjgl-glfw34.jar")
+        } else dirs.lwjglJar
+        val classpath = profile.classpath(dirs.gameRoot, glfwJar, patchedModule)
         if (modern && profile.hasLwjgl34Core && patchedModule == null)
             throw IOException("版本 ${profile.id} 需要已合并 Library 补丁的 LWJGL 3.4 模块。请重新准备 LWJGL 组件。")
         val missing = if (options.skipCheck) emptyList() else missingFiles(classpath)
@@ -197,7 +201,8 @@ internal object GameLaunch {
                 add("-Dorg.lwjgl.system.allocator=system")
             }
             add("-Dorg.lwjgl.opengl.libname=$native/${options.renderer.library}")
-            add("-Dorg.lwjgl.freetype.libname=$native/libfreetype.so")
+            val freeTypeDir = if (profile.usesGlfw34) checkNotNull(dirs.lwjgl34).path else native
+            add("-Dorg.lwjgl.freetype.libname=$freeTypeDir/libfreetype.so")
             // 26.3 一旦探测到 Vulkan 就会先装 vma/shaderc/spvc（随包没有），启动直接崩在
             // 「Loading library vma」。现阶段 26.3 只走 GL（MobileGL 等），故意给一个不存在的路径，
             // 让 VK.create 失败、游戏退回 GL 后端（JEmalloc 那次已证明它会这样退回）。

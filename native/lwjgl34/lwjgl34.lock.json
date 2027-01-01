@@ -56,7 +56,7 @@
       "url": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/6c09849fe88c48eaed08413aa022aaa136a3a057",
       "sha256": "b81b9956289950570953738e666a031ca32ff64e4fc925eba89f227c42109518",
       "license": "Apache-2.0",
-      "note": "提交取自 Mojang lwjgl-spvc-3.4.3-natives-linux 的 libspirv-cross.so.git；由 build_spirv.py 构建 spirv-cross-c-shared，改名 libspirv-cross.so"
+      "note": "提交取自 Mojang lwjgl-spvc-3.4.3-natives-linux 的 libspirv-cross.so.git；由 build_spirv.py 应用 apply_mg.py 和 mg_uniform.h 后构建 spirv-cross-c-shared，改名 libspirv-cross.so"
     }
   },
   "libs": {
@@ -66,7 +66,7 @@
     "lwjgl343/liblwjgl_stb.so":    { "size": 420488, "sha256": "d8ca6e0cfe8930648a52a94a9e735c72812b120fe53d3d0ab8a5f5489039e246" },
     "sdl3/libSDL3.so":             { "size": 1888552, "sha256": "5f259bb02a68f4a70b15760c327e2c3e64a6f031b3a594277962462e42d16890" },
     "spirv/libshaderc.so":         { "size": 9271512, "sha256": "91a0296e0878bdc9e90d2bfdf728bbc1d576d6554104321a0c6dc91d8cdb0a5d" },
-    "spirv/libspirv-cross.so":     { "size": 3347704, "sha256": "2263e472ec91e3beefb191d191c80f6cfc20fa2fd8091a1688aeb04ef488a81b" }
+    "spirv/libspirv-cross.so":     { "size": 3515256, "sha256": "9635b101e4690947c27407d290ef97133a1a4c38b85f3e11bfa69a13cdea02ef" }
   },
   "verified": [
     "OpenGL JNI：按 GLCapabilities.java 函数名对齐槽位，2270 个 ARM64 入口的表偏移均与 Mojang 3.4.3 natives-linux x64 一致。参考 lwjgl-opengl-3.4.3.jar SHA-256 a92cf30f25b6fb6066f3508511f83c5c4fe2a0cff14fc2e7373bc1f6c726374f",

@@ -52,8 +52,8 @@ android {
         applicationId = "com.zpcl.next"
         minSdk = 26
         targetSdk = 36
-        versionCode = 83
-        versionName = "0.1"
+        versionCode = 90
+        versionName = "0.1.7-test"
         // 正版登录的客户端 ID 只来自本机文件/环境变量，源码与仓库里都没有它的明文。
         buildConfigField("String", "OAUTH_CLIENT_ID", "\"$oauthClientIdValue\"")
         testInstrumentationRunner = "dev.zpcl.nextlab.tests.EngineAcceptance"

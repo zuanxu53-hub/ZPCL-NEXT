@@ -99,6 +99,11 @@ def main():
     so = next(work.rglob("libshaderc_shared.so"), None) or die("没有产出 libshaderc_shared.so")
     results.append((so, "libshaderc.so"))
     # SPIRV-Cross：只建 C API 共享库（GLSL / HLSL / MSL / reflect 后端都在里面）。
+    # Apply the MobileGlues workaround to a private copy, never the upstream checkout.
+    staged = new_work('cross-src')
+    shutil.copytree(cross, staged, dirs_exist_ok=True, ignore=shutil.ignore_patterns('.git'))
+    run([sys.executable, HERE / 'apply_mg.py', staged])
+    cross = staged
     work = new_work('spirv-cross')
     configure(cross, work, 'SPIRV-Cross', [
         '-DSPIRV_CROSS_SHARED=ON', '-DSPIRV_CROSS_STATIC=OFF', '-DSPIRV_CROSS_CLI=OFF',

@@ -197,7 +197,7 @@ internal fun FirstRunJavaExtract(onStart: (List<Pair<String, suspend () -> Unit>
             val title = when (component.id) {
                 "minecraft-core" -> "LWJGL 3 / authlib-injector"
                 "jna-5.19.1-mojang" -> "JNA 5.19.1 (MC 26.4)"
-                "lwjgl34" -> "Minecraft 26.3 / SDL3"
+                "lwjgl34" -> "LWJGL 3.4 / GLFW 与 SDL3"
                 else -> component.title
             }
             add(title to {

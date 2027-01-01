@@ -75,7 +75,7 @@ internal data class ControlSetup(
     val gyro: Boolean = false,
     val gyroSensitivity: Int = 100,
     /** 采样间隔（毫秒）。 */
-    val gyroSampleRate: Int = 16,
+    val gyroSampleRate: Int = 5,
     val gyroSmoothing: Boolean = true,
     val gyroSmoothingWindow: Int = 4,
     val gyroInvertX: Boolean = false,
@@ -97,7 +97,7 @@ internal data class ControlSetup(
     companion object {
         /** 2：控制模式默认值从「滑动」改成「点击」，旧文件里的模式作废。
          *  3：手势控制默认改为开启，旧文件里的「关」是旧默认值，不算用户选择。 */
-        private const val VERSION = 3
+        private const val VERSION = 4
         fun file(ctx: Context) = File(ctx.filesDir, "control_setup.json")
 
         fun read(ctx: Context): ControlSetup {
@@ -122,7 +122,10 @@ internal data class ControlSetup(
                 gestureLongPressDelay = i("gestureLongPressDelay", 300, 100..1000),
                 gyro = o.optBoolean("gyro", d.gyro),
                 gyroSensitivity = i("gyroSensitivity", 100, 25..300),
-                gyroSampleRate = i("gyroSampleRate", 16, 5..50),
+                // Migrate only the old default pair, preserving custom intervals.
+                gyroSampleRate = if (o.optInt("v", 1) < 4 && o.optInt("gyroSampleRate") == 16 &&
+                    o.optInt("gyroSmoothingWindow", 4) == 4 && o.optBoolean("gyroSmoothing", true))
+                    d.gyroSampleRate else i("gyroSampleRate", d.gyroSampleRate, 5..50),
                 gyroSmoothing = o.optBoolean("gyroSmoothing", d.gyroSmoothing),
                 gyroSmoothingWindow = i("gyroSmoothingWindow", 4, 2..10),
                 gyroInvertX = o.optBoolean("gyroInvertX", false),

@@ -1,0 +1,6 @@
+{
+  "id":"dev.zpcl.journalreader", "version":"1.0.0", "api":3, "entry":"main.js", "name":"手账读数",
+  "permissions":[],
+  "imports":{"dev.zpcl.journal":"d011f226c0a8e5f02c70bcac59de894f0b4c46bd58dae44d140bd34af7e055c8"},
+  "commands":[{"id":"inspect","title":"查看手账读数","position":"plugins.tools"}]
+}

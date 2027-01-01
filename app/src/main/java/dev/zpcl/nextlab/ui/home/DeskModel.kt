@@ -127,6 +127,7 @@ internal interface DeskActions {
     fun setPlayerName(name: String)
     /** 用 [id] 指定的版本（为空则当前版本）启动并自动进入 [address]。 */
     fun launchToServer(address: String, id: String? = null)
+    fun launchWorld(id: String, folder: String)
     fun setProfileMemory(id: String, memoryMiB: Int)
     fun confirm(title: String, text: String, ok: String, onOk: () -> Unit)
     fun clearLaunchLog()

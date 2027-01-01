@@ -45,7 +45,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -93,11 +92,7 @@ internal fun PclOtherContent(
             when (section) {
                 0 -> OtherHelpContent()
                 1 -> OtherAboutContent(actions)
-                2 -> {
-                    SetupUnavailable("百宝箱", "本版不提供彩蛋、存储清理或游戏垃圾清理。")
-                    SetupUnavailable("回声洞", "未接入留言服务。")
-                    SetupUnavailable("下载自定义文件", "本版不支持按任意 URL 下载文件。")
-                }
+                2 -> ToolboxContent(state, actions)
                 3 -> {
                     PclHintBand("反馈前建议先查看启动前检查或内置引擎的诊断信息。")
                     SettingsPageCard("反馈与资源渠道") {
@@ -160,6 +155,7 @@ private fun SetupSystemContent(state: DeskState) {
 
     // ---- AI 分析
     AiSettingsCard()
+    PluginManagerCard()
     // ---- 启动器信息
     val ram = androidx.compose.runtime.produceState<LaunchSettings.Ram?>(null, context) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LaunchSettings.ram(context) }
@@ -333,6 +329,7 @@ private val specialThanks = listOf(
 
 @Composable
 private fun OtherAboutContent(actions: DeskActions) {
+    SettingsPageCard("启动器更新") { LauncherUpdateSettings() }
     SettingsPageCard("关于") {
         OtherAboutRow(R.drawable.ic_launcher_logo, "ZPCL Next Lab", "独立编写的 Android Minecraft 启动器，遵循 GNU GPL-3.0 或更高版本。", "内置引擎", onClick = actions::launchEmbedded)
         OtherAboutRow(R.drawable.ic_launcher_logo, "源代码与许可", "随包组件适用各自的许可证，详见组件来源清单。", "组件来源与许可证", onClick = actions::showEngineLicense)
@@ -354,15 +351,11 @@ private fun OtherCommunityContent() {
 
 @Composable
 private fun OtherCreditRow(credit: OtherCredit) {
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     var failed by rememberSaveable(credit.url) { mutableStateOf(false) }
     OtherAboutRow(credit.iconRes, credit.title, credit.info, credit.button, highlighted = credit.highlighted) {
-        failed = try {
-            uriHandler.openUri(credit.url)
-            false
-        } catch (_: IllegalArgumentException) {
-            true
-        }
+        failed = false
+        OpenConfirmation.link(context, "关于与鸣谢", credit.url) { failed = true }
     }
     if (failed) PclText("无法打开链接，请确认设备有可用的浏览器。", color = pclPalette.redDark)
 }

@@ -6,9 +6,7 @@
 package dev.zpcl.nextlab
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import android.graphics.Color as AndroidColor
-import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -52,6 +50,25 @@ internal fun PclCustomHome(modifier: Modifier) {
         return
     }
     if (type == PclHomeType.LOCAL && html == null) { Box(modifier); return }
+    var allowed by remember(type, url, html, PclPersonalize.homeVersion) { mutableStateOf<Boolean?>(null) }
+    if (allowed != true) {
+        if (allowed == null) {
+            val local = type == PclHomeType.LOCAL
+            PclMsgDialog(title = if (local) "是否运行主页文件？" else "是否打开主页链接？",
+                onDismiss = { allowed = false }, buttons = {
+                    PclMsgButton("取消") { allowed = false }
+                    PclMsgButton("打开", PclColorState.Highlight) { allowed = true }
+                }) {
+                PclMsgText(if (local) "自定义主页将运行 home.html 中的脚本。请确认文件来源可信。"
+                    else "自定义主页将加载以下网页并运行其中的脚本。\n\n$url")
+            }
+        } else {
+            PclPageScroll(modifier) {
+                PclButton("打开自定义主页") { allowed = null }
+            }
+        }
+        return
+    }
     Box(modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 6.dp),
@@ -66,7 +83,7 @@ internal fun PclCustomHome(modifier: Modifier) {
                         // 主页里的链接不在启动器里打开，交给系统浏览器
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                             if (!request.isForMainFrame || !request.hasGesture()) return false
-                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(request.url.toString()))) }
+                            OpenConfirmation.link(ctx, "自定义主页", request.url.toString())
                             return true
                         }
                     }

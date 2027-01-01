@@ -9,6 +9,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModpackInstallTest {
+    @Test fun vanillaAssetStepCountsFilesAndKeepsOverallProgress() {
+        val assets = ModpackStage.Running(ModpackStep.Game, "下载原版资源文件", 200, 5217, 4, 8)
+        assertEquals(5017, assets.remaining)
+        assertTrue(assets.overall() > ModpackStage.Running(ModpackStep.Overrides, "", 1, 1).overall())
+        assertTrue(assets.copy(done = 3000).overall() > assets.overall())
+        val next = assets.copy(substep = 5, done = 0, total = 1)
+        assertEquals(assets.copy(done = 5217).overall(), next.overall(), 0.00001f)
+        assertTrue(next.copy(done = 1).overall() > next.overall())
+        val urls = DownloadMirror.candidates("https://resources.download.minecraft.net/ab/abc", DownloadSource.Auto)
+        val sources = PackDownloadSources()
+        sources.record(urls.first(), 0, 0, false)
+        assertEquals("https://resources.download.minecraft.net/ab/abc", sources.order(urls).first())
+    }
+
     private val sha = "a".repeat(40)
     private val game = """"game":"minecraft","dependencies":{"minecraft":"1.20.1"}"""
     private fun pack(vararg files: Pair<String, String>, test: (File, File) -> Unit) {
@@ -26,6 +40,35 @@ class ModpackInstallTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun reuseVerifiesContentAndKeepsInstancesIndependent() {
+        pack("unused" to "test") { root, _ ->
+            val local = File(root, "versions/old/mods/demo.jar.disabled")
+            local.parentFile!!.mkdirs()
+            local.writeText("original")
+            val target = File(root, "staging/mods/demo.jar")
+            val hash = GameDownloader.sha1(local)
+            val file = PackFile("mods/demo.jar", listOf("https://cdn.modrinth.com/demo.jar"), hash, local.length())
+            val matches = ModpackInstaller.localFiles(root, listOf(file)).getValue(file.path)
+            val task = DownloadTask(target, file.downloads.first(), hash, file.size)
+            assertTrue(ModpackInstaller.reuse(task, matches))
+            local.writeText("modified")
+            assertEquals("original", target.readText())
+            target.delete()
+            assertFalse(ModpackInstaller.reuse(task, matches))
+            assertFalse(target.exists())
+        }
+    }
+
+    @Test fun autoSourcePrefersFastSuccessfulHostAndRetainsFallback() {
+        val urls = DownloadMirror.candidates("https://cdn.modrinth.com/data/demo.jar", DownloadSource.Auto)
+        val sources = PackDownloadSources()
+        sources.record(urls[0], 1048576, 3500, true)
+        sources.record(urls[1], 1048576, 300, true)
+        assertEquals(urls.reversed(), sources.order(urls))
+        sources.record(urls[1], 0, 0, false)
+        assertEquals(urls, sources.order(urls))
+    }
+
     @Test fun downloadSpacesSurviveCatalogMirrorsAndRedirects() {
         val raw = "https://cdn.modrinth.com/data/ch7UHY2J/versions/PPhWUGkB/2.4.7 SERVER.mrpack"
         val encoded = raw.replace(" SERVER", "%20SERVER")
@@ -38,6 +81,29 @@ class ModpackInstallTest {
         val signed = "$encoded?token=a+b%2Fc"
         assertEquals(signed, DownloadMirror.resolveRedirect(mirror, signed))
         assertFalse(DownloadMirror.allowedHop(DownloadMirror.resolveRedirect(mirror, "https://invalid.example/a b"), false))
+    }
+
+    @Test fun wrappedManifestsKeepTheirOwnOverrides() {
+        val manifest = """{$game,"files":[]}"""
+        pack("./包/Modrinth.Index.json" to manifest, "./包/overrides/config/a" to "base",
+            "包\\client-overrides\\config\\a" to "client", "overrides/config/a" to "unrelated") { dir, file ->
+            val parsed = ModpackArchive.parse(file)
+            ZipFile(file).use { zip ->
+                val entries = ModpackArchive.overrides(zip, parsed.overrides)
+                runBlocking { ModpackInstaller.extract(zip, entries, dir) {} }
+                assertEquals("client", File(dir, "config/a").readText())
+            }
+        }
+        val cf = """{"manifestType":"minecraftModpack","minecraft":{"version":"1.20.1"},"files":[]}"""
+        pack("wrapper/pack/MANIFEST.JSON" to cf, "wrapper/pack/Overrides/options.txt" to "ok") { _, file ->
+            val parsed = ModpackArchive.parse(file)
+            ZipFile(file).use { assertEquals(setOf("options.txt"), ModpackArchive.overrides(it, parsed.overrides).keys) }
+        }
+        pack("one/manifest.json" to cf, "two/manifest.json" to cf) { _, file ->
+            assertThrows(IllegalArgumentException::class.java) { ModpackArchive.parse(file) }
+        }
+        val url = "https://cdn.modrinth.com/data/[Fabric] mod%20v1.jar?sig=a[b]"
+        assertEquals("https://cdn.modrinth.com/data/%5BFabric%5D%20mod%20v1.jar?sig=a[b]", DownloadMirror.encodeSpaces(url))
     }
 
     @Test fun clientFilesAndOverridePrecedence() {

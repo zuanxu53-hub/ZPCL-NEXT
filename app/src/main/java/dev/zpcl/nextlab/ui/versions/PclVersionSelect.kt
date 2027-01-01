@@ -114,7 +114,11 @@ internal fun PclSelectRight(state: DeskState, actions: DeskActions, modifier: Mo
     }.value
     val versionOptions = options.orEmpty()
     val groups = remember(shown, versionOptions, state.installed) {
-        shown.groupBy { if (it.version == RustGame.VERSION) SelectGroup.SPECIAL else groupOf(versionOptions[it.id] ?: VersionOptions(), state.info(it)) }.toSortedMap(compareBy { it.ordinal })
+        shown.groupBy {
+            val options = versionOptions[it.id] ?: VersionOptions()
+            if (it.version == RustGame.VERSION && options.category == VersionCategory.AUTO && !options.favorite)
+                SelectGroup.SPECIAL else groupOf(options, state.info(it))
+        }.toSortedMap(compareBy { it.ordinal })
     }
     val only = groups.keys.singleOrNull()
     PclPageScroll(modifier) {
@@ -217,7 +221,7 @@ private fun PclVersionRow(profile: UiProfile, info: InstalledInfo, o: VersionOpt
         height = 42.dp,
         logoContent = { PclVersionIcon(o.icon, info, Modifier.fillMaxSize()) },
         buttons = listOfNotNull(
-            if (profile.version == RustGame.VERSION) null else PclListItemButton(if (o.favorite) PclIcons.favoriteFill else PclIcons.favorite, if (o.favorite) "取消收藏" else "收藏") {
+            PclListItemButton(if (o.favorite) PclIcons.favoriteFill else PclIcons.favorite, if (o.favorite) "取消收藏" else "收藏") {
                 runCatching {
                     VersionSettings.write(context, profile.version, VersionSettings.read(context, profile.version).copy(favorite = !o.favorite))
                 }

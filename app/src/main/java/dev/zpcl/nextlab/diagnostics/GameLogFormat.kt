@@ -74,13 +74,20 @@ internal class FullGameOutput(private val file: File, private val nativeOutput: 
     private val size = file.length()
     private val modified = file.lastModified()
 
+    val sharePreview = size + nativeOutput.toByteArray().size > GameLogFormat.SHARE_BYTES
+
     fun readChunks(consume: (String) -> Unit) {
-        if (size > GameLogFormat.SHARE_BYTES) throw IOException("本次日志超过 20 MiB，请导出错误报告。")
         fun verify() {
             if (file.length() != size || file.lastModified() != modified)
                 throw IOException("游戏日志已经更新，无法分享上一次的输出。")
         }
         verify()
+        if (sharePreview) {
+            consume(GameLogFormat.preview(file))
+            verify()
+            if (nativeOutput.isNotBlank()) consume(nativeOutput)
+            return
+        }
         file.inputStream().bufferedReader().use { input ->
             val chunk = StringBuilder()
             while (true) {

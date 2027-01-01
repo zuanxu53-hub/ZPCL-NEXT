@@ -17,6 +17,289 @@ import org.robolectric.RobolectricTestRunner
 class RustControlsStoreTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun nativeMenuSwitchKeepsZpclControlsAndSurvivesRestart() {
+        val home = temp.newFolder()
+        val store = RustControlsStore(home)
+        val file = File(home, "sunrise-touch.json")
+        store.save(mapOf(RustZpclLayout.HUB to true))
+        assertTrue(store.snapshot().getBoolean(RustZpclLayout.HUB))
+        repeat(2) {
+            store.prepareGameControls()
+            assertTrue(store.nativeMenuEnabled())
+            val current = JSONObject(file.readText())
+            assertTrue(current.getBoolean("show_control_hub"))
+            assertFalse(current.getBoolean("keyboard_button"))
+            assertTrue((0..13).all { current.getJSONArray("button_visibility").getInt(it) == 2 })
+        }
+        for (enabled in listOf(false, true, false)) {
+            store.saveInGame(mapOf(RustZpclLayout.HUB to enabled), touchChannel(false))
+            assertEquals(enabled, store.nativeMenuEnabled())
+            assertEquals(enabled, JSONObject(file.readText()).getBoolean("show_control_hub"))
+            assertTrue(store.usesOverlay())
+        }
+        store.prepareGameControls()
+        assertFalse(store.nativeMenuEnabled())
+    }
+
+    @Test fun hubModesRestoreSeparatePresetsAndKeepHub() {
+        val home = temp.newFolder()
+        val touch = File(home, "sunrise-touch.json")
+        touch.writeText("""{"control_style":"mcpe","preset_id":"mine","active_goy_preset":"custom","keyboard_button":true}""")
+        File(home, "controls/goycontrol/custom.json").apply {
+            parentFile!!.mkdirs()
+            writeText("""{"control_style":"goy-control","preset_id":"custom","keyboard_button":false}""")
+        }
+        val store = RustControlsStore(home)
+        store.saveInGame(mapOf(RustZpclLayout.HUB to true), touchChannel(false))
+        for (mode in listOf(HubMode.GOY, HubMode.ZPCL, HubMode.MCPE, HubMode.ZPCL, HubMode.GOY)) {
+            store.selectMode(mode, touchChannel(false))
+            assertEquals(mode, RustControlsStore(home).activeMode())
+            assertTrue(store.nativeMenuEnabled())
+            if (mode != HubMode.ZPCL) {
+                val actual = JSONObject(touch.readText())
+                assertEquals(if (mode == HubMode.GOY) "custom" else "mine", actual.getString("preset_id"))
+                assertEquals(mode == HubMode.MCPE, actual.getBoolean("keyboard_button"))
+            }
+        }
+    }
+
+    @Test fun menusAndBindingsSwitchIndependentlyAcrossRestarts() {
+        val home = temp.newFolder()
+        val touch = File(home, "sunrise-touch.json")
+        touch.writeText("""{"mode":"tap","keyboard_button":true,"custom_buttons":[{"id":"original"}]}""")
+        val store = RustControlsStore(home)
+        store.prepareGameControls()
+        store.save(mapOf(RustZpclLayout.USE to false))
+        store.prepareGameControls()
+        assertFalse(store.usesOverlay())
+        for (hub in listOf(true, false)) {
+            store.saveInGame(mapOf(RustZpclLayout.HUB to hub), touchChannel(false))
+            for (overlay in listOf(true, false)) {
+                store.saveInGame(mapOf(RustZpclLayout.USE to overlay), touchChannel(false))
+                repeat(2) {
+                    val reopened = RustControlsStore(home)
+                    assertEquals(hub, reopened.nativeMenuEnabled())
+                    assertEquals(overlay, reopened.usesOverlay())
+                    val actual = JSONObject(touch.readText())
+                    assertEquals(hub, actual.getBoolean("show_control_hub"))
+                    assertEquals(!overlay, actual.getBoolean("keyboard_button"))
+                    if (!overlay) {
+                        assertEquals("tap", actual.getString("mode"))
+                        assertEquals("original", actual.getJSONArray("custom_buttons").getJSONObject(0).getString("id"))
+                    }
+                    reopened.prepareGameControls()
+                }
+            }
+        }
+    }
+
+    @Test fun launchDefaultsToZpclWithoutExplicitSelection() {
+        val home = temp.newFolder()
+        val store = RustControlsStore(home)
+        val file = File(home, "sunrise-touch.json")
+        file.writeText("""{"keyboard_button":true,"virtual_mouse_enabled":true,"show_control_hub":true,"custom_buttons":[{}]}""")
+        repeat(2) {
+            store.prepareGameControls()
+            val actual = JSONObject(file.readText())
+            assertTrue(store.usesOverlay())
+            assertTrue((0..13).all { actual.getJSONArray("button_visibility").getInt(it) == 2 })
+            assertEquals(0, actual.getJSONArray("custom_buttons").length())
+            for (key in listOf("keyboard_button", "virtual_mouse_enabled", "show_control_hub", "dynamic_joystick")) {
+                assertFalse(actual.getBoolean(key))
+            }
+            assertTrue(store.snapshot().getBoolean("keyboard_button"))
+        }
+    }
+
+    @Test fun liveChangesSurviveNativeRewriteWithoutRequiringRestart() {
+        val dir = temp.newFolder()
+        val store = RustControlsStore(dir)
+        store.save(mapOf("next_awake" to true, "next_size" to 1.35, "next_swap" to true))
+        assertFalse(store.hasPending())
+        File(dir, "sunrise-touch.json").writeText("{}")
+        store.applyBeforeLaunch()
+        assertFalse(File(dir, "sunrise-touch.json").readText().contains("next_"))
+        assertTrue(store.liveSettings().keepAwake)
+        assertEquals(1.35f, store.liveSettings().size, 0.001f)
+        assertEquals(225, store.liveSettings().scan(44))
+        assertEquals(44, store.liveSettings().scan(225))
+        assertEquals(26, store.liveSettings().scan(26))
+    }
+
+    @Test fun mixedSaveQueuesOnlyNativeChangesAndPreviewDoesNotPersist() {
+        val dir = temp.newFolder()
+        val store = RustControlsStore(dir)
+        store.save(mapOf("next_gain" to 1.5, "next_vertical" to 0.5, "resolution_scale_percent" to 75))
+        assertTrue(store.hasPending())
+        val pending = JSONObject(File(dir, "next-controls-pending.json").readText())
+        assertEquals(1, pending.length())
+        assertEquals(75, pending.getInt("resolution_scale_percent"))
+        val preview = RustLiveSettings.from(store.snapshot(), mapOf("next_invert" to true))
+        assertEquals(1.5f, preview.gainX, 0.001f)
+        assertEquals(-0.75f, preview.gainY, 0.001f)
+        assertEquals(0.75f, store.liveSettings().gainY, 0.001f)
+        store.applyBeforeLaunch()
+        assertFalse(store.hasPending())
+        assertEquals(75, store.snapshot().getInt("resolution_scale_percent"))
+    }
+
+    private class GraphicsSession(var scale: Int, var dynamic: Boolean) {
+        val commands = mutableListOf<String>()
+        var ready = true
+        var inWorld = true
+        var late = false
+        var forcedScale: Int? = null
+        val channel = RustControlChannel { command ->
+            commands.add(command)
+            if (!ready) throw java.io.IOException("Startup menu")
+            when (command) {
+                "status" -> """{"screen":"${if (inWorld) "playing" else "title"}","chunks":${if (inWorld) 10 else 0},"renderer":{"resolution_scale":${forcedScale ?: scale},"dynamic_resolution":$dynamic}}"""
+                "graphics-get resolutionScale dynamicResolution" ->
+                    """{"graphics":{"resolutionScale":"$scale","dynamicResolution":"$dynamic"}}"""
+                else -> {
+                    val (_, key, value) = command.split(' ')
+                    when (key) {
+                        "resolutionScale" -> scale = value.toInt()
+                        "dynamicResolution" -> dynamic = value.toBooleanStrict()
+                        else -> error(command)
+                    }
+                    if (late) throw java.io.IOException("Reply timed out")
+                    """{"ok":true,"key":"$key","value":"$value","restart":false}"""
+                }
+            }
+        }
+    }
+
+    @Test fun fixedPreviewDisablesDynamicAndUndoRestoresActualOriginal() {
+        val session = GraphicsSession(75, true)
+        assertTrue(session.channel.restore(100))
+        assertTrue(session.commands.isEmpty())
+        assertTrue(session.channel.apply(50))
+        assertFalse(session.dynamic)
+        assertEquals(50, session.scale)
+        assertTrue(session.channel.restore(100))
+        assertTrue(session.dynamic)
+        assertEquals(75, session.scale)
+        assertTrue(session.channel.apply(85))
+        val store = RustControlsStore(temp.newFolder())
+        assertFalse(store.saveInGame(mapOf(RustControlChannel.FIELD to 85), session.channel))
+        assertFalse(store.hasPending())
+        assertEquals("status", session.commands.last())
+        assertEquals(1, session.commands.count { it == "graphics-set resolutionScale 85" })
+    }
+
+    @Test fun startupMenuAppliesLatestScaleWhenRendererArrives() {
+        val store = RustControlsStore(temp.newFolder())
+        val session = GraphicsSession(100, true).also { it.ready = false }
+        assertTrue(store.saveInGame(mapOf(RustControlChannel.FIELD to 65), session.channel))
+        assertTrue(store.saveInGame(mapOf(RustControlChannel.FIELD to 85), session.channel))
+        assertEquals(85, store.waitingPercent())
+        assertFalse(store.hasPending())
+        session.ready = true
+        assertEquals(85, store.applyWaitingScale(session.channel))
+        assertNull(store.waitingPercent())
+        assertFalse(session.dynamic)
+        assertEquals(85, session.scale)
+    }
+
+    @Test fun titleScreenAckDoesNotCountAsAWorldAndWorldLoadResetsAreRepaired() {
+        val store = RustControlsStore(temp.newFolder())
+        val session = GraphicsSession(100, false).also { it.inWorld = false }
+        assertTrue(store.saveInGame(mapOf(RustControlChannel.FIELD to 50), session.channel))
+        assertEquals(50, session.scale)
+        assertNull(store.applyWaitingScale(session.channel))
+        session.scale = 100
+        session.dynamic = true
+        session.inWorld = true
+        assertEquals(50, store.applyWaitingScale(session.channel))
+        assertEquals(50, session.scale)
+        assertFalse(session.dynamic)
+        assertNull(store.applyWaitingScale(session.channel))
+    }
+
+    @Test fun checkWorldScaleEvenWhenSettingAndActualDiffer() {
+        val session = GraphicsSession(100, false).also { it.forcedScale = 100 }
+        val store = RustControlsStore(temp.newFolder())
+        val patch = mapOf(RustControlChannel.FIELD to 65)
+        assertThrows(IllegalStateException::class.java) { store.saveInGame(patch, session.channel) }
+        assertFalse(store.hasPending())
+        session.forcedScale = null
+        session.late = true
+        store.save(patch + ("other" to true))
+        assertFalse(store.saveInGame(patch, session.channel))
+        assertTrue(store.snapshot().getBoolean("other"))
+        assertFalse(RustControlChannel { "invalid" }.apply(50))
+    }
+
+    private fun touchChannel(enabled: Boolean, onApply: () -> Unit = {}) = RustControlChannel { command ->
+        when (command) {
+            "options-get bobView" -> """{"options":{"bobView":{"value":$enabled}}}"""
+            "options-set bobView $enabled" -> {
+                onApply()
+                """{"ok":true,"key":"bobView","option":{"value":$enabled}}"""
+            }
+            else -> error("Unexpected command $command")
+        }
+    }
+
+    @Test fun liveNativeChangesUseOneRefreshAndPreserveBobbing() {
+        for (enabled in listOf(true, false)) {
+            val dir = temp.newFolder()
+            val store = RustControlsStore(dir)
+            var count = 0
+            val channel = touchChannel(enabled) {
+                count++
+                val active = JSONObject(File(dir, "sunrise-touch.json").readText())
+                assertTrue(active.getBoolean("gyroscope"))
+                assertEquals("dpad", active.getString("mode"))
+                assertEquals(1.4, active.getDouble("sensitivity"), 0.001)
+                assertFalse(active.has("next_awake"))
+            }
+            store.saveInGame(mapOf("mode" to "dpad", "sensitivity" to 1.4, "gyroscope" to true,
+                "next_awake" to true, "vibrate" to false), channel)
+            assertEquals(1, count)
+            assertTrue(store.liveSettings().keepAwake)
+            assertFalse(store.hasPending())
+        }
+    }
+
+    @Test fun liveSwitchRestoresTheNativeLayoutAndDoesNotQueueRestart() {
+        val dir = temp.newFolder()
+        val store = RustControlsStore(dir)
+        val touch = File(dir, "sunrise-touch.json")
+        touch.writeText("""{"mode":"tap","custom_buttons":[{"id":"kept"}]}""")
+        val channel = touchChannel(false)
+        store.saveInGame(mapOf(RustZpclLayout.USE to true), channel)
+        assertTrue(store.usesOverlay())
+        assertEquals(2, JSONObject(touch.readText()).getJSONArray("button_visibility").getInt(0))
+        store.saveInGame(mapOf("invert_y" to true), channel)
+        store.saveInGame(mapOf(RustZpclLayout.USE to false), channel)
+        val restored = JSONObject(touch.readText())
+        assertEquals("tap", restored.getString("mode"))
+        assertEquals("kept", restored.getJSONArray("custom_buttons").getJSONObject(0).getString("id"))
+        assertTrue(restored.getBoolean("invert_y"))
+        assertFalse(store.usesOverlay())
+        assertFalse(store.hasPending())
+    }
+
+    @Test fun failedLiveSwitchRollsBackTouchAndDoesNotChangeVanillaOptions() {
+        val dir = temp.newFolder()
+        val store = RustControlsStore(dir)
+        val touch = File(dir, "sunrise-touch.json")
+        val before = """{"mode":"tap","gyroscope":false}"""
+        touch.writeText(before)
+        val channel = RustControlChannel {
+            assertEquals("options-get bobView", it)
+            """{"options":{}}"""
+        }
+        assertThrows(IllegalStateException::class.java) {
+            store.saveInGame(mapOf(RustZpclLayout.USE to true), channel)
+        }
+        assertEquals(before, touch.readText())
+        assertFalse(store.usesOverlay())
+        assertFalse(store.hasPending())
+    }
+
     @Test fun hidesNativeHubOnFreshInstall() {
         val dir = temp.newFolder()
         RustControlsStore(dir).applyBeforeLaunch()
@@ -41,7 +324,7 @@ class RustControlsStoreTest {
         assertEquals(1.25, result.getDouble("sensitivity"), 0.001)
         assertEquals("jump", result.getJSONArray("custom_buttons").getJSONObject(0).getString("key"))
         assertEquals(2, result.getJSONArray("button_visibility").getInt(5))
-        assertEquals("graphicsApi:vulkan\nresolutionScale:75\n", graphics.readText())
+        assertEquals("graphicsApi:vulkan\nresolutionScale:75\ndynamicResolution:false\n", graphics.readText())
         assertFalse(File(dir,"next-controls-pending.json").exists())
     }
 

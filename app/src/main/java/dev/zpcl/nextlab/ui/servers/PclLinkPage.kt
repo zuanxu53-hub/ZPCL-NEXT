@@ -10,6 +10,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.VpnService
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +79,7 @@ internal fun PclLinkContent(state: DeskState, actions: DeskActions, modifier: Mo
 
     PclPageScroll(modifier) {
         if (enabled) {
-            TerracottaPanel(state)
+            TerracottaPanel(state.displayName)
         } else {
             PclHint("陶瓦联机还没启用。启用之后才连得上大厅；也可以在「设置 → 联机」里打开。",
                 Modifier.fillMaxWidth(), PclHintTheme.Yellow)
@@ -111,14 +114,14 @@ internal fun PclLinkContent(state: DeskState, actions: DeskActions, modifier: Mo
 
 /** 陶瓦已启用时的正文：进来就初始化原生库，所以只在开关打开后组合。 */
 @Composable
-private fun TerracottaPanel(desk: DeskState) {
+private fun TerracottaPanel(displayName: String) {
     val p = pclPalette
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
     val state by Terracotta.state.collectAsState()
 
-    var player by remember(desk.displayName) { mutableStateOf(desk.displayName) }
+    var player by remember(displayName) { mutableStateOf(displayName) }
     var busy by remember { mutableStateOf(false) }
     var joining by remember { mutableStateOf(false) }
     var joinDialog by remember { mutableStateOf(false) }
@@ -129,6 +132,7 @@ private fun TerracottaPanel(desk: DeskState) {
 
     fun copy(label: String, text: String) {
         runCatching { clipboard?.setPrimaryClip(ClipData.newPlainText(label, text)) }
+            .onSuccess { PclToastHost.push(label + "已复制", PclToastTheme.Green) }
     }
 
     val vpnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -144,14 +148,18 @@ private fun TerracottaPanel(desk: DeskState) {
     }
 
     // 先订阅 VPN 请求，再初始化：原生层随时可能要隧道
-    LaunchedEffect(Unit) {
-        Terracotta.vpnRequests.collect {
-            runCatching {
-                val intent = VpnService.prepare(context)
-                if (intent != null) vpnLauncher.launch(intent) else Terracotta.startVpnService(context)
-            }.onFailure {
-                Log.w(TAG_LINK, "Cannot request the VPN service", it)
-                Terracotta.rejectPendingVpn()
+    // Only the visible panel may handle consent. The launcher can remain composed behind a game.
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            Terracotta.vpnRequests.collect {
+                runCatching {
+                    val intent = VpnService.prepare(context)
+                    if (intent != null) vpnLauncher.launch(intent) else Terracotta.startVpnService(context)
+                }.onFailure {
+                    Log.w(TAG_LINK, "Cannot request the VPN service", it)
+                    Terracotta.rejectPendingVpn()
+                }
             }
         }
     }
@@ -178,16 +186,6 @@ private fun TerracottaPanel(desk: DeskState) {
         LinkInit.Ready -> state?.takeIf { it !is TerracottaState.Waiting }?.label ?: "空闲"
     }
     val current = state
-    val profiles = when (current) {
-        is TerracottaState.HostOK -> current.profiles.orEmpty()
-        is TerracottaState.GuestOK -> current.profiles.orEmpty()
-        else -> emptyList()
-    }
-    val lobbyCode = (current as? TerracottaState.HostOK)?.code?.takeIf { it.isNotBlank() }
-    val guestUrl = (current as? TerracottaState.GuestOK)?.url?.takeIf { it.isNotBlank() }
-    val difficulty = (current as? TerracottaState.GuestStarting)?.difficulty?.text
-    val failReason = (current as? TerracottaState.Exception)?.reason
-
     fun joinRoom(raw: String) {
         val code = raw.trim()
         if (code.isEmpty()) { PclToastHost.push("请先填写大厅编号", PclToastTheme.Red); return }
@@ -239,36 +237,17 @@ private fun TerracottaPanel(desk: DeskState) {
                 Spacer(Modifier.height(8.dp))
                 PclButton("重试初始化", colorState = PclColorState.Highlight, onClick = { initRetry++ })
             }
-            difficulty?.let { Spacer(Modifier.height(6.dp)); PclText(it, color = p.gray2, fontSize = 12) }
-            failReason?.let { Spacer(Modifier.height(6.dp)); PclText(it, color = p.gray2, fontSize = 12) }
-            lobbyCode?.let { code ->
-                Spacer(Modifier.height(10.dp))
-                PclText("大厅编号：$code", fontSize = 16)
-                Spacer(Modifier.height(8.dp))
-                PclButton("复制编号", colorState = PclColorState.Highlight, onClick = {
-                    copy("大厅编号", code); PclToastHost.push("大厅编号已复制，发给好友即可加入", PclToastTheme.Green)
-                })
-            }
-            guestUrl?.let { url ->
-                Spacer(Modifier.height(10.dp))
-                PclText("服务器地址：$url", fontSize = 16)
-                Spacer(Modifier.height(8.dp))
-                PclButton("复制地址", colorState = PclColorState.Highlight, onClick = {
-                    copy("服务器地址", url); PclToastHost.push("服务器地址已复制", PclToastTheme.Blue)
-                })
-            }
-            if (profiles.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                PclText("房间成员", fontSize = 15)
-                Spacer(Modifier.height(6.dp))
-                profiles.forEach { RoomMemberRow(it) }
-            }
             if (current == null || current is TerracottaState.Waiting) {
                 Spacer(Modifier.height(8.dp))
                 PclText("当前没有加入大厅。填好玩家名后，用好友给的大厅编号点「加入房间」。", color = p.gray2, fontSize = 12)
             } else {
-                Spacer(Modifier.height(12.dp))
-                PclButton("退出大厅", colorState = PclColorState.Red, onClick = { runCatching { Terracotta.setWaiting(true) } })
+                TerracottaRoomDetails(current, inGame = false, copy = ::copy) {
+                    scope.launch {
+                        try { withContext(Dispatchers.IO) { Terracotta.setWaiting(true) } }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { PclToastHost.push("退出失败：${e.message}", PclToastTheme.Red) }
+                    }
+                }
             }
         }
     }
@@ -349,4 +328,60 @@ internal fun SetupLinkContent() {
                 color = if (invalid) androidx.compose.ui.graphics.Color(0xFFD82929) else p.gray2, fontSize = 12)
         }
     }
+}
+
+@Composable
+internal fun TerracottaRoomDetails(
+    current: TerracottaState, inGame: Boolean, copy: (String, String) -> Unit, leave: () -> Unit
+) {
+    val p = pclPalette
+    val profiles = when (current) {
+        is TerracottaState.HostOK -> current.profiles.orEmpty()
+        is TerracottaState.GuestOK -> current.profiles.orEmpty()
+        else -> emptyList()
+    }
+    val lobbyCode = (current as? TerracottaState.HostOK)?.code?.takeIf { it.isNotBlank() }
+    val guestUrl = (current as? TerracottaState.GuestOK)?.url?.takeIf { it.isNotBlank() }
+    val difficulty = (current as? TerracottaState.GuestStarting)?.difficulty?.text
+    val failReason = (current as? TerracottaState.Exception)?.reason
+
+    if (inGame && current is TerracottaState.HostScanning) {
+        Spacer(Modifier.height(8.dp))
+        PclText("请回到单人世界并开放到局域网。扫描会继续，稍后再打开陶瓦联机即可查看邀请码。", color = p.gray2)
+    }
+    if (inGame && current is TerracottaState.GuestOK) {
+        Spacer(Modifier.height(8.dp))
+        PclText("返回游戏，在「多人游戏」中查找房间，或复制下方地址直接连接。", color = p.gray2)
+    }
+    difficulty?.let { Spacer(Modifier.height(6.dp)); PclText(it, color = p.gray2, fontSize = 12) }
+    failReason?.let { Spacer(Modifier.height(6.dp)); PclText(it, color = p.gray2, fontSize = 12) }
+    lobbyCode?.let { code ->
+        Spacer(Modifier.height(10.dp))
+        PclText(if (inGame) "邀请码：$code" else "大厅编号：$code", fontSize = 16)
+        Spacer(Modifier.height(8.dp))
+        PclButton(if (inGame) "复制邀请码" else "复制编号", colorState = PclColorState.Highlight, onClick = {
+            copy("大厅编号", code)
+        })
+    }
+    guestUrl?.let { url ->
+        Spacer(Modifier.height(10.dp))
+        PclText("服务器地址：$url", fontSize = 16)
+        Spacer(Modifier.height(8.dp))
+        PclButton("复制地址", colorState = PclColorState.Highlight, onClick = {
+            copy("服务器地址", url)
+        })
+    }
+    if (profiles.isNotEmpty()) {
+        Spacer(Modifier.height(14.dp))
+        PclText("房间成员", fontSize = 15)
+        Spacer(Modifier.height(6.dp))
+        profiles.forEach { RoomMemberRow(it) }
+    }
+    Spacer(Modifier.height(12.dp))
+    PclButton(if (!inGame) "退出大厅" else when (current) {
+        is TerracottaState.Exception -> "返回联机菜单"
+        is TerracottaState.HostOK -> "关闭房间"
+        is TerracottaState.GuestOK -> "退出房间"
+        else -> "取消连接"
+    }, colorState = PclColorState.Red, onClick = leave)
 }

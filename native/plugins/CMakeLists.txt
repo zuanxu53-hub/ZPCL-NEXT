@@ -1,0 +1,6 @@
+add_library(zplugin SHARED bridge.c quickjs/quickjs.c quickjs/cutils.c quickjs/libregexp.c quickjs/libunicode.c quickjs/dtoa.c)
+target_include_directories(zplugin PRIVATE quickjs)
+target_compile_definitions(zplugin PRIVATE CONFIG_VERSION="2026-06-04" _GNU_SOURCE)
+target_compile_options(zplugin PRIVATE -O2 -fvisibility=hidden -fwrapv)
+target_link_libraries(zplugin PRIVATE m)
+target_link_options(zplugin PRIVATE "-Wl,-z,max-page-size=16384")

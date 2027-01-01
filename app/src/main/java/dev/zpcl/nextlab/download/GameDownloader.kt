@@ -48,6 +48,8 @@ internal object DownloadMirror {
         "https://maven.quiltmc.org/repository/release" to "$BMCL/maven",
         // 资源文件（Mod / 存档 / 资源包…）：CurseForge 与 Modrinth 的 CDN 由 MCIM 镜像同路径代理。
         "https://edge.forgecdn.net" to MCIM,
+        "https://mediafilez.forgecdn.net" to MCIM,
+        "https://cdn-raw.modrinth.com" to MCIM,
         "https://cdn.modrinth.com" to MCIM,
     )
     private val allowedHosts = setOf(
@@ -59,8 +61,15 @@ internal object DownloadMirror {
         "mod.mcimirror.top",
     )
 
-    // 只转义裸空格，保留已有百分号编码和签名参数。
-    fun encodeSpaces(raw: String): String = raw.replace(" ", "%20")
+    // 只在路径中转义模组文件名的方括号，保留签名参数和已有百分号编码。
+    fun encodeSpaces(raw: String): String {
+        val url = raw.replace(" ", "%20")
+        val pathStart = if (url.contains("://")) url.indexOf('/', url.indexOf("://") + 3) else 0
+        val pathEnd = url.indexOfAny(charArrayOf('?', '#')).takeIf { it >= 0 } ?: url.length
+        if (pathStart !in 0 until pathEnd) return url
+        val path = url.substring(pathStart, pathEnd).replace("[", "%5B").replace("]", "%5D")
+        return url.substring(0, pathStart) + path + url.substring(pathEnd)
+    }
 
     fun resolveRedirect(current: String, location: String?): String {
         if (location.isNullOrBlank()) throw IOException("重定向缺少目标")
@@ -121,7 +130,45 @@ internal class DownloadProgress {
     val bytes = AtomicLong()
 }
 
+/** 只在当前下载批次内比较官方 CDN 和镜像。 */
+internal class PackDownloadSources {
+    private val costs = mutableMapOf<String, Double>()
+    private var samples = 0
+
+    @Synchronized fun order(urls: List<String>): List<String> {
+        if (urls.size < 2 || DownloadMirror.mirror(urls[1]) != urls[0]) return urls
+        val mirror = costs[URI(urls[0]).host]
+        val official = costs[URI(urls[1]).host]
+        val preferOfficial = when {
+            mirror != null && official != null -> official < mirror
+            mirror != null && mirror >= 8000 -> true
+            official != null && official >= 8000 -> false
+            else -> samples++ % 2 == 0
+        }
+        return if (preferOfficial) listOf(urls[1], urls[0]) + urls.drop(2) else urls
+    }
+
+    @Synchronized fun record(url: String, bytes: Long, elapsedMs: Long, success: Boolean) {
+        val host = URI(url).host
+        // 短请求计入连接开销，大文件按每 MiB 用时比较。
+        val sample = if (success) elapsedMs.coerceAtLeast(1) / (0.25 + bytes / 1048576.0) else 30000.0
+        val previous = costs[host]
+        costs[host] = if (previous == null) sample else previous * 0.65 + sample * 0.35
+    }
+}
+
 internal object GameDownloader {
+    private const val ASSET_HOST = "https://resources.download.minecraft.net/"
+    private val assetClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .connectionPool(okhttp3.ConnectionPool(16, 2, java.util.concurrent.TimeUnit.MINUTES))
+            .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .followRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
     private const val MAX_FILE = 512L * 1024 * 1024
     /** 全局默认最大下载并发线程数，由「设置 → 其他 → 最大线程数」更新。 */
     @Volatile internal var defaultParallel: Int = 32
@@ -228,20 +275,23 @@ internal object GameDownloader {
     }
 
     private suspend fun fetchMissing(t: DownloadTask, source: DownloadSource, progress: DownloadProgress?,
-                                     sharedPermit: Semaphore?, parallelLimit: Int) {
+                                     sharedPermit: Semaphore?, parallelLimit: Int,
+                                     packSources: PackDownloadSources? = null, firstPass: Boolean = false) {
         require(t.sha1 == null || hex.matches(t.sha1)) { "SHA-1 格式无效" }
         val urls = (listOf(t.url) + t.alternativeUrls).flatMap { DownloadMirror.candidates(it, source) }.distinct()
         if (urls.isEmpty()) throw IOException("下载地址不在允许列表中：${t.url}")
+        val ordered = packSources?.order(urls) ?: urls
         val transferLimit = parallelLimit.coerceIn(SystemSetup.MIN_THREADS, SystemSetup.MAX_THREADS)
         val permit = sharedPermit ?: Semaphore(transferLimit)
         var last: IOException? = null
         // 每一轮把所有候选源都试一遍；轮与轮之间退避等待。
         // 系统会把 DNS 解析失败缓存约 10 秒，立刻重试只会拿到同一个失败结果，所以必须等一会儿。
         for (wait in RETRY_BACKOFF_MS) {
+            if (firstPass && wait > 0) break
             if (wait > 0) delay(wait)
             currentCoroutineContext().ensureActive()
             try {
-                val segmented = trySegmented(urls, t, progress, permit, transferLimit)
+                val segmented = trySegmented(ordered, t, progress, permit, transferLimit)
                 if (segmented) return
             } catch (e: CancellationException) {
                 throw e
@@ -249,17 +299,26 @@ internal object GameDownloader {
                 if (e !is SocketTimeoutException) throw e
                 last = e
             } catch (e: IOException) { last = e }
-            for (url in urls) {
+            for (url in ordered) {
                 currentCoroutineContext().ensureActive()
                 try {
-                    permit.withPermit { runInterruptible(Dispatchers.IO) { transfer(url, t, progress) } }
+                    permit.withPermit {
+                        val start = System.nanoTime()
+                        try {
+                            runInterruptible(Dispatchers.IO) { transfer(url, t, progress) }
+                            packSources?.record(url, t.target.length(), (System.nanoTime() - start) / 1_000_000, true)
+                        } catch (e: IOException) {
+                            packSources?.record(url, 0, 0, false)
+                            throw e
+                        }
+                    }
                     return
                 } catch (e: InterruptedIOException) {
                     if (e is SocketTimeoutException) last = e else throw e
                 } catch (e: IOException) { last = e }
             }
         }
-        val host = runCatching { URI(urls.last()).host }.getOrNull()
+        val host = runCatching { URI(ordered.last()).host }.getOrNull()
         throw IOException("${last?.message ?: "下载失败"}（${t.target.name}${host?.let { "，$it" } ?: ""}）", last)
     }
 
@@ -281,7 +340,10 @@ internal object GameDownloader {
         }
     }
 
-    suspend fun fetchAll(tasks: List<DownloadTask>, source: DownloadSource, progress: DownloadProgress, parallel: Int = defaultParallel) {
+    suspend fun fetchAll(tasks: List<DownloadTask>, source: DownloadSource, progress: DownloadProgress,
+                         parallel: Int = defaultParallel, modpack: Boolean = false) {
+        val bulkResources = modpack || (tasks.isNotEmpty() && tasks.all { it.url.startsWith(ASSET_HOST) })
+        val packSources = if (bulkResources && source == DownloadSource.Auto) PackDownloadSources() else null
         val effParallel = parallel.coerceIn(SystemSetup.MIN_THREADS, SystemSetup.MAX_THREADS)
         progress.totalFiles.addAndGet(tasks.size)
         progress.totalBytes.set(tasks.sumOf { it.size?.coerceAtLeast(0L) ?: 0L })
@@ -301,7 +363,7 @@ internal object GameDownloader {
                     if (satisfied(t)) {
                         progress.totalBytes.addAndGet(-(t.size?.coerceAtLeast(0L) ?: 0L))
                     } else {
-                        fetchMissing(t, source, progress, gate, limit)
+                        fetchMissing(t, source, progress, gate, limit, packSources, firstPass = bulkResources && pass == 0)
                     }
                     progress.doneFiles.incrementAndGet()
                 } catch (e: IOException) {
@@ -556,15 +618,39 @@ internal object GameDownloader {
         } finally { c.disconnect() }
     }
 
+    /** 大批量小资源共用连接池，可在同一个 HTTP/2 连接上并发传输。 */
+    private fun assetStream(url: String): java.io.InputStream {
+        var current = url
+        var viaBmcl = false
+        repeat(5) {
+            if (!DownloadMirror.allowedHop(current, viaBmcl)) throw IOException("资源重定向地址不受信任")
+            if (DownloadMirror.isBmcl(current)) viaBmcl = true
+            val request = okhttp3.Request.Builder().url(current)
+                .header("User-Agent", "ZPCL-Next-Lab").header("Accept-Encoding", "identity").build()
+            val response = assetClient.newCall(request).execute()
+            if (response.code == 200) {
+                // 由 transfer 中的 use 关闭响应流并归还连接。
+                response.body?.let { return it.byteStream() }
+                response.close()
+                throw IOException("资源响应为空")
+            }
+            response.use {
+                if (it.code !in listOf(301, 302, 303, 307, 308)) throw HttpStatusException(it.code, current)
+                current = DownloadMirror.resolveRedirect(current, it.header("Location"))
+            }
+        }
+        throw IOException("资源重定向次数过多")
+    }
+
     private fun transfer(url: String, t: DownloadTask, progress: DownloadProgress?) {
-        val c = open(url)
         val dir = t.target.parentFile ?: throw IOException("目标路径无效")
         if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("无法创建目录：${dir.name}")
+        val c = if (t.url.startsWith(ASSET_HOST) && t.sha1 != null) null else open(url)
         val part = File(dir, t.target.name + ".part")
         var total = 0L
         try {
             val checks = Checksums(t)
-            c.inputStream.use { input -> part.outputStream().use { out ->
+            (c?.inputStream ?: assetStream(url)).use { input -> part.outputStream().use { out ->
                 val buf = ByteArray(64 * 1024)
                 while (true) {
                     if (Thread.currentThread().isInterrupted) throw InterruptedIOException("已取消")
@@ -585,7 +671,7 @@ internal object GameDownloader {
             progress?.bytes?.addAndGet(-total)
             throw e
         } finally {
-            c.disconnect(); part.delete()
+            c?.disconnect(); part.delete()
         }
     }
 }

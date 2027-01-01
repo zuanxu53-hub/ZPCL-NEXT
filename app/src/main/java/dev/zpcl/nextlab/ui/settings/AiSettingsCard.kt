@@ -66,11 +66,13 @@ internal fun AiSettingsCard() {
 
             when (setup.provider) {
                 AiProvider.AUTO -> PclHint(
-                    "自动选择先用 Pollinations（免密钥，实测 6–7 秒），失败或额度用尽时改用 Kilo 免费模型。",
+                    "依次尝试 JarvisClaw、OVHcloud、Pollinations。10 秒内未收到正文会自动切换。开始输出后会继续等待完整回答。",
                     theme = PclHintTheme.Blue,
                 )
+                AiProvider.JARVISCLAW -> PclHint("使用 auto/free 共享模型，按 IP 限流。", theme = PclHintTheme.Blue)
+                AiProvider.OVHCLOUD -> PclHint("使用 gpt-oss-120b，每个 IP 每个模型每分钟最多 2 次。", theme = PclHintTheme.Blue)
                 AiProvider.POLLINATIONS -> PclHint(
-                    "免密钥，最快。免费额度为每 45 秒一次，超出会提示稍后重试。",
+                    "使用免密钥通道，达到免费额度后需稍后重试。",
                     theme = PclHintTheme.Blue,
                 )
                 AiProvider.KILO -> PclHint(

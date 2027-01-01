@@ -151,8 +151,8 @@ void pojavStartPumping(void) {
     for (size_t i=0;i<n;i++) {
         Event *v=&frame[i];
         switch (v->kind) {
-            case NEXT_CURSOR: critical_send_cursor_pos((float)v->x,(float)v->y); break;
-            case NEXT_CURSOR_REL: critical_send_cursor_pos((float)(state.cursorX+v->x),(float)(state.cursorY+v->y)); break;
+            case NEXT_CURSOR: critical_send_cursor_pos(v->x, v->y); break;
+            case NEXT_CURSOR_REL: critical_send_cursor_pos(state.cursorX + v->x, state.cursorY + v->y); break;
             case NEXT_KEY: critical_send_key(v->a,v->b,v->c,v->d); held_keys[v->a]=v->c!=0; break;
             case NEXT_BUTTON: critical_send_mouse_button(v->a,v->b,v->c); held_buttons[v->a]=v->b; break;
             case NEXT_CHAR: critical_send_char_mods((jchar)v->a,v->b); critical_send_char((jchar)v->a); break;

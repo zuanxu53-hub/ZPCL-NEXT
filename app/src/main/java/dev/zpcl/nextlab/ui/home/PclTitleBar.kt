@@ -92,6 +92,7 @@ internal fun PclTitleBar(active: Tab, navigate: (Tab) -> Unit, minimize: () -> U
                         onClick = { navigate(section) },
                     )
                 }
+                DynamicPluginSlots(PluginSlot.NAV)
             }
         }
         val halfGap = PclDimens.titleButtonGap / 2

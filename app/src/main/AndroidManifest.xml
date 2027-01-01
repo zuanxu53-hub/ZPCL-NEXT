@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 陶瓦联机（Terracotta / EasyTier）：虚拟网卡 + 前台服务 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -16,6 +17,11 @@
         android:theme="@style/LabTheme" android:enableOnBackInvokedCallback="true"
         android:allowBackup="false" android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules" android:supportsRtl="true">
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates" android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
         <activity android:name=".VersionDirectoryActivity" android:exported="true"
             android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" />
         <activity android:name=".EngineActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
@@ -41,6 +47,19 @@
             <meta-data android:name="android.app.lib_name" android:value="sunrise_android" />
             <meta-data android:name="android.app.func_name" android:value="starling_on_create" />
         </activity>
+        <service android:name=".PluginSandboxService" android:process=":plugin"
+            android:isolatedProcess="true" android:exported="false" />
+        <service android:name=".PluginSessionService" android:exported="false" />
+        <activity android:name=".PluginWebActivity" android:exported="false" android:screenOrientation="behind"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize" />
+        <service android:name=".PluginGameService" android:exported="false" />
+        <!-- Use the launcher process so both games share Terracotta and its VPN service. -->
+        <service android:name=".GameLinkService" android:exported="false" />
+        <activity android:name=".GameLinkActivity" android:exported="false"
+            android:theme="@style/ControlEditorOverlay" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <activity android:name=".GameActivity" android:exported="false" android:process=":game"
             android:screenOrientation="sensorLandscape" android:launchMode="singleTop"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
@@ -50,11 +69,6 @@
         <activity android:name=".controls.ControlEditorActivity" android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
-        <!-- 游戏里打开的控件编辑器：透明窗口盖在游戏上，背景就是游戏画面。
-             与游戏同在 :game 进程，返回时游戏页直接读新布局；透明窗口不设方向（跟随游戏横屏，避开 Android 8.0 的限制）。 -->
-        <activity android:name=".controls.ControlEditorOverlayActivity" android:exported="false" android:process=":game"
-            android:theme="@style/ControlEditorOverlay"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:windowSoftInputMode="adjustResize">
             <intent-filter>

@@ -21,6 +21,15 @@ part = part.replace('    void** oldCallback = (void**) &pojav_environ->GLFW_invo
 part = part.replace('return (jlong) (uintptr_t) *oldCallback;', 'return callbackptr;')
 part = part.replace('if(pojav_environ->shouldUpdateMouse) {',
                     'if(pojav_environ->shouldUpdateMouse && pojav_environ->GLFW_invoke_CursorPos) {')
+# 抓鼠时坐标可为负且会不断累积。保留双精度，不让 floor 把负向微移提前变成一整格。
+sig = 'void critical_send_cursor_pos(jfloat x, jfloat y)'
+assert part.count(sig) == 1
+part = part.replace(sig, 'static void critical_send_cursor_pos(double x, double y)')
+for axis in ('cursorX', 'cursorY'):
+    pos = 'pojav_environ->' + axis
+    rounded = 'floor(' + pos + ')'
+    assert part.count(rounded) == 1
+    part = part.replace(rounded, '(pojav_environ->isGrabbing ? ' + pos + ' : ' + rounded + ')')
 # V3 写入了 CURSOR_ENTER，但原来的 pump 缺少对应分支。
 needle = 'case EVENT_TYPE_CHAR:'
 assert part.count(needle) == 1

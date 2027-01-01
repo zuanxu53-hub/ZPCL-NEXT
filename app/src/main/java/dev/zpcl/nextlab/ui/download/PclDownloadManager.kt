@@ -102,7 +102,7 @@ internal fun PclDownloadManagerPage(modifier: Modifier = Modifier) {
             val running = stage as? InstallStage.Running
             val files = FileDownloads.jobs
             val activeFiles = files.filter { it.state == FileJobState.Running }
-            val packProgress = (packStage as? ModpackStage.Running)?.let { if (it.total > 0) it.done.toFloat() / it.total else 0f }
+            val packProgress = (packStage as? ModpackStage.Running)?.overall()
             val extractJobs = ComponentExtractSession.jobs.filter { it.state == ComponentExtractState.Running }
             val extractProgress = extractJobs.map { job ->
                 if (job.steps.isEmpty()) 0f else job.currentStep.toFloat() / job.steps.size
@@ -123,7 +123,7 @@ internal fun PclDownloadManagerPage(modifier: Modifier = Modifier) {
             ManagerStat("下载速度", kibText((rust?.speed ?: 0L) + (if (running != null) InstallSession.speed else 0L) +
                 (if (packStage is ModpackStage.Running) ModpackSession.speed else 0L)))
             Spacer(Modifier.weight(0.6f))
-            ManagerStat("剩余文件", "${(running?.let { (it.total - it.done).coerceAtLeast(0) } ?: 0) + (packStage as? ModpackStage.Running)?.let { (it.total - it.done).coerceAtLeast(0) }.orZero() + (rust?.remaining ?: 0) + files.count { it.state == FileJobState.Running } + extractJobs.sumOf { (it.steps.size - it.currentStep).coerceAtLeast(0) }}")
+            ManagerStat("剩余文件", "${(running?.let { (it.total - it.done).coerceAtLeast(0) } ?: 0) + (packStage as? ModpackStage.Running)?.remaining.orZero() + (rust?.remaining ?: 0) + files.count { it.state == FileJobState.Running } + extractJobs.sumOf { (it.steps.size - it.currentStep).coerceAtLeast(0) }}")
             Spacer(Modifier.weight(1f))
         }
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 25.dp, top = 25.dp, end = 25.dp, bottom = 10.dp)) {
@@ -183,14 +183,19 @@ private fun ModpackTaskCard(req: ModpackRequest, stage: ModpackStage, history: L
             val complete = stage is ModpackStage.Finished || (!isActive && rows.indexOf(row) < activeIndex)
             val label = when (row) {
                 is ModpackStage.AwaitingName -> "等待用户输入版本名称"
-                is ModpackStage.Running -> modpackStepLabel(step, row.detail)
+                is ModpackStage.Running -> {
+                    val name = modpackStepLabel(step, row.detail)
+                    if (isActive && stage is ModpackStage.Running && stage.total > 0 && step == ModpackStep.Game)
+                        "$name  ${stage.done} / ${stage.total}" else name
+                }
                 else -> ""
             }
             SpeedRow(label, waiting = !isActive && !complete) {
                 when {
                     isFailed -> SpeedCross()
                     complete -> SpeedCheck()
-                    isActive && row is ModpackStage.Running && row.total > 0 -> SpeedPercent(((row.done * 100L) / row.total).coerceIn(0, 100))
+                    isActive && stage is ModpackStage.Running && stage.total > 0 ->
+                        SpeedPercent(((stage.done * 100L) / stage.total).coerceIn(0, 100))
                     else -> LoadingDots()
                 }
             }

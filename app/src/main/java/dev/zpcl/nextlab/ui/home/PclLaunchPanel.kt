@@ -491,7 +491,7 @@ internal fun PclLaunchLeftColumn(state: DeskState, actions: DeskActions, modifie
  * 三种状态：
  *  - 空闲：账号下拉（已有账号 + 「添加新账号」）+「登录」按钮；
  *  - 进行中：当前步骤文字 + 取消；
- *  - 等待授权：把设备码大字显示出来（可点复制），并说明「浏览器里输入这串码」。
+ *  - 等待授权：由主界面的 MicrosoftDeviceDialog 展示设备码和授权操作。
  *
  * 令牌从不经过这里：本组件的入参只有账号名与 id。
  */
@@ -503,7 +503,6 @@ private fun PclMicrosoftLoginPanel(state: DeskState, actions: DeskActions, onSel
         mutableStateOf(state.microsoftActiveId ?: accounts.firstOrNull()?.id ?: NEW_ACCOUNT)
     }
     val step = state.microsoftLogin
-    val code = state.microsoftDeviceCode
     val loggingIn = step != null
 
     if (loggingIn) {
@@ -513,30 +512,6 @@ private fun PclMicrosoftLoginPanel(state: DeskState, actions: DeskActions, onSel
                 style = PclTextStyle.base(p).copy(color = p.color1, fontSize = 13.5.sp),
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
             )
-            if (code != null) {
-                Spacer(Modifier.height(10.dp))
-                // 设备码是给人抄的：等宽、字号放大、可点复制（点一下就给绿色提示，不然用户以为没反应）。
-                Box(
-                    Modifier.fillMaxWidth().padding(horizontal = 6.dp)
-                        .border(1.dp, p.color3, RoundedCornerShape(3.dp)).background(p.halfWhite, RoundedCornerShape(3.dp))
-                        .clickable(role = Role.Button) { actions.copyDeviceCode() }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        code,
-                        style = PclTextStyle.base(p).copy(color = p.color2, fontSize = 22.sp, fontWeight = FontWeight.Bold),
-                        letterSpacing = 2.sp,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "已在浏览器打开授权页：输入上面这串码并登录 Microsoft 账号，完成后会自动继续。点这里的码可复制。",
-                    style = PclTextStyle.base(p).copy(color = p.gray3, fontSize = 11.sp, lineHeight = PclTextStyle.lineHeight(11)),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                )
-            }
             Spacer(Modifier.height(12.dp))
             PclButton("取消登录", Modifier.width(96.dp), height = 28.dp, contentPadding = PaddingValues(0.dp),
                 onClick = actions::cancelMicrosoftLogin)
@@ -741,18 +716,15 @@ private fun PclLaunchDefaultHome(state: DeskState, actions: DeskActions, modifie
     val contentPad = PaddingValues(start = 20.dp, top = 40.dp, end = 20.dp, bottom = 15.dp)
     val tip = remember { launchTips.random() }
     PclPageScroll(modifier) {
-        if (profile?.version == RustGame.VERSION) {
-            PclCard(modifier = Modifier.fillMaxWidth(), title = "Minecraft 26.3 · Rust", contentPadding = contentPad) {
-                PclText("特殊版本 · ARM64", color = p.gray2)
-                PclText("与 Java 版分开管理存档。要加入服务器，请在游戏内连接。", Modifier.padding(vertical = 8.dp))
-            }
-            return@PclPageScroll
-        }
+        DynamicPluginSlots(PluginSlot.WIDGET)
         if (profile == null) {
             PclCard(modifier = Modifier.fillMaxWidth(), title = "快速进入服务器", contentPadding = contentPad) {
                 PclHint("还没有选择游戏版本。先在左侧选择版本，再添加服务器。", theme = PclHintTheme.Blue)
             }
-        } else PclServerCard(profile, state, actions, home = true)
+        } else {
+            PclServerCard(profile, state, actions, home = true)
+            InstancePluginCard(PluginSlot.HOME, profile, state, actions)
+        }
         PclCard(modifier = Modifier.fillMaxWidth(), title = "你知道吗？",
             contentPadding = PaddingValues(start = 25.dp, top = 40.dp, end = 23.dp, bottom = 15.dp)) {
             PclText(tip)
@@ -773,5 +745,44 @@ private fun PclLaunchDefaultHome(state: DeskState, actions: DeskActions, modifie
                         .horizontalScroll(rememberScrollState()).padding(8.dp))
             }
         }
+    }
+}
+
+@Composable
+internal fun MicrosoftDeviceDialog(
+    code: String,
+    verificationUrl: String,
+    copied: Boolean,
+    onOpen: () -> Unit,
+    onCopy: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    PclMsgDialog(
+        title = "登录 Minecraft",
+        onDismiss = onCancel,
+        cancelable = false,
+        classicTextLayout = true,
+        maxWidth = 660.dp,
+        buttons = {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PclMsgButton("重新打开网页", onClick = onOpen)
+                PclMsgButton("复制代码", onClick = onCopy)
+                PclMsgButton("取消", onClick = onCancel)
+            }
+        },
+    ) {
+        val hint = if (copied) "（已自动复制）" else "（请手动复制）"
+        PclMsgText("确认打开登录网页后，请在网页中输入 $code$hint。")
+        Spacer(Modifier.height(8.dp))
+        PclMsgText(
+            "如果网页长时间无法加载，请尝试切换网络，或使用加速器或 VPN。\n" +
+                "你也可以用其他设备打开 $verificationUrl 并输入上述代码。",
+            last = true,
+        )
     }
 }

@@ -45,6 +45,7 @@ internal class RustTouchOverlay(
     private val legacy = mutableMapOf<Rect, PopupWindow>()
     private var regions: List<Rect>? = null
     private var disposed = false
+    private var editing = false
 
     init {
         refresh()
@@ -57,7 +58,7 @@ internal class RustTouchOverlay(
                     val surfaceControl = controls.rootSurfaceControl ?: return@addOnPreDrawListener true
                     surfaceControl.setTouchableRegion(region)
                 } else {
-                    controls.post { if (!disposed) updateLegacy(next) }
+                    controls.post { if (!disposed && !editing) updateLegacy(next) }
                 }
                 regions = next
             }
@@ -66,7 +67,26 @@ internal class RustTouchOverlay(
         surface.showAtLocation(host.window.decorView, Gravity.TOP or Gravity.LEFT, 0, 0)
     }
 
+    fun editing(value: Boolean) {
+        editing = value
+        if (value) {
+            release()
+            if (Build.VERSION.SDK_INT < 33) updateLegacy(emptyList())
+        }
+        regions = null
+        controls.visibility = if (value) View.INVISIBLE else View.VISIBLE
+        controls.invalidate()
+    }
+
+    fun applyLive(settings: RustLiveSettings) {
+        if (settings.swap != input.live.swap) release()
+        input.live = settings
+        controls.buttonScale = settings.size
+    }
+
     fun refresh() {
+        val updated = ControlSetup.read(app).copy(hideMouse = true)
+        if (controls.setup != updated) controls.setup = updated
         controls.reloadIfChanged()
     }
 

@@ -5,11 +5,8 @@
 
 package dev.zpcl.nextlab
 
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
-import android.net.Uri
 import java.time.OffsetDateTime
 import java.io.IOException
 import java.util.Locale
@@ -69,6 +66,7 @@ import kotlinx.coroutines.withContext
 internal fun PclResourceDetailPage(project: CatalogProject, query: CatalogQuery, state: DeskState? = null) {
     key(project.source, project.id, query) {
         val context = LocalContext.current
+        val rust = query.category == CatalogCategory.SHADER && query.gameVersion == RustResources.VERSION
         // 点文件 → 选择要下载到的版本 → 进入下载管理。
         var pendingFile by remember { mutableStateOf<CatalogFile?>(null) }
         pendingFile?.let { file ->
@@ -88,6 +86,13 @@ internal fun PclResourceDetailPage(project: CatalogProject, query: CatalogQuery,
                     .setMessage("此资源类型暂不支持安装。").setPositiveButton("确定", null).show()
                 file.url == null -> PclMsgBox.Builder(context).setTitle("无法下载")
                     .setMessage("平台没有为这个文件提供下载地址（作者可能关闭了第三方下载）。").setPositiveButton("确定", null).show()
+                rust -> runCatching {
+                    val home = RustGame.home(context)
+                    check(RustGame.readyMarker(home).isFile) { "请先下载 Minecraft 26.3 · Rust。" }
+                    FileDownloads.start(context, file, query.category, home, RustGame.DISPLAY_NAME)
+                }.onFailure {
+                    PclMsgBox.Builder(context).setTitle("无法下载").setMessage(it.message.orEmpty()).setPositiveButton("确定", null).show()
+                }
                 else -> {
                     if (query.category == CatalogCategory.MODPACK) {
                         val result = runCatching {
@@ -103,7 +108,7 @@ internal fun PclResourceDetailPage(project: CatalogProject, query: CatalogQuery,
         var selectedVersion by rememberSaveable { mutableStateOf<String?>(null) }
         var selectedLoader by rememberSaveable { mutableStateOf(query.loader?.label) }
         val isMod = query.category == CatalogCategory.MOD
-        val currentGameVersion = state?.activeProfile?.let { state.info(it).gameVersion }
+        val currentGameVersion = if (rust) "26.3" else state?.activeProfile?.let { state.info(it).gameVersion }
         val dependencyScope = rememberCoroutineScope()
         val dependencyResolver = remember(dependencyScope, project) {
             OnlineCatalog.dependencyResolver(project, dependencyScope)
@@ -112,7 +117,10 @@ internal fun PclResourceDetailPage(project: CatalogProject, query: CatalogQuery,
         LaunchedEffect(retry) {
             result = try {
                 // 搜索时选的加载器只作详情页的默认选项，不限制这里可切换的加载器。
-                val files = OnlineCatalog.files(project, if (isMod) query.copy(loader = null) else query)
+                val files = if (rust) OnlineCatalog.files(project, query.copy(gameVersion = "")).filter {
+                    it.name.endsWith(".zip", true) && it.url != null && it.requiredDependencies.isEmpty() &&
+                        (it.sizeBytes ?: Long.MAX_VALUE) in 1L..268435456L
+                } else OnlineCatalog.files(project, if (isMod) query.copy(loader = null) else query)
                 withContext(Dispatchers.Default) {
                     val loaders = if (isMod) files.flatMap { it.loaders }.distinct() else emptyList()
                     ResourceDetailLoad.Ready(files.size, groupResourceFiles(files), loaders)
@@ -158,6 +166,8 @@ internal fun PclResourceDetailPage(project: CatalogProject, query: CatalogQuery,
         ) {
                 item(key = "intro") {
                     PclResourceDetailIntro(project, query.category)
+                    if (rust) PclText("下载到 Minecraft 26.3 · Rust 的 shaderpacks 目录。请在游戏内选择光影，优先使用标注 26.3 的文件。",
+                        Modifier.padding(top = 8.dp), color = pclPalette.gray2, fontSize = 12)
                 }
                 when (val load = result) {
                     ResourceDetailLoad.Loading -> item(key = "loading") { PclResourceDetailLoading() }
@@ -227,10 +237,7 @@ private fun PclResourceDetailIntro(project: CatalogProject, category: CatalogCat
     var noBrowser by remember { mutableStateOf(false) }
     val openExternal: (String) -> Unit = { url ->
         noBrowser = false
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
-        } catch (_: ActivityNotFoundException) { noBrowser = true }
-        catch (_: SecurityException) { noBrowser = true }
+        OpenConfirmation.link(context, "资源详情", url) { noBrowser = true }
     }
     PclCard(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -382,7 +389,7 @@ private fun PclDownloadTargetDialog(file: CatalogFile, category: CatalogCategory
         val active = state?.activeId
         val desk = state
         desk?.profiles.orEmpty().map { profile -> profile to checkNotNull(desk).info(profile) }
-            .filter { it.second.installed }
+            .filter { it.second.installed && (category != CatalogCategory.MOD || it.first.version != RustGame.VERSION) }
             .map { (profile, info) ->
                 val game = info.gameVersion ?: info.id
                 val versionOk = file.versions.isEmpty() || game in file.versions

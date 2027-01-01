@@ -66,6 +66,7 @@ internal data class ControlSetup(
     val captureSensitivity: Int = 100,
     val mouseLongPressDelay: Int = 300,
     // 手势：默认开（单击 = 右键放置、长按 = 按住左键挖掘），与 ZL 打开手势控制后的手感一致
+    val hotbar: HotbarSettings = HotbarSettings(),
     val gesture: Boolean = true,
     val gestureTap: GestureAction = GestureAction.RIGHT,
     val gestureLongPress: GestureAction = GestureAction.LEFT,
@@ -85,6 +86,7 @@ internal data class ControlSetup(
         put("hideMouse", hideMouse); put("trackpadClick", trackpadClick); put("mouseMode", mouseMode.name)
         put("cursorSensitivity", cursorSensitivity); put("captureSensitivity", captureSensitivity)
         put("mouseLongPressDelay", mouseLongPressDelay)
+        put("hotbar", hotbar.json())
         put("gesture", gesture); put("gestureTap", gestureTap.name); put("gestureLongPress", gestureLongPress.name)
         put("gestureLongPressDelay", gestureLongPressDelay)
         put("gyro", gyro); put("gyroSensitivity", gyroSensitivity); put("gyroSampleRate", gyroSampleRate)
@@ -113,6 +115,7 @@ internal data class ControlSetup(
                 cursorSensitivity = i("cursorSensitivity", 100, 25..300),
                 captureSensitivity = i("captureSensitivity", 100, 25..300),
                 mouseLongPressDelay = i("mouseLongPressDelay", 300, 100..1000),
+                hotbar = HotbarSettings.read(o.optJSONObject("hotbar")),
                 gesture = if (o.optInt("v", 1) < 3) d.gesture else o.optBoolean("gesture", d.gesture),
                 gestureTap = runCatching { GestureAction.valueOf(o.optString("gestureTap")) }.getOrDefault(d.gestureTap),
                 gestureLongPress = runCatching { GestureAction.valueOf(o.optString("gestureLongPress")) }.getOrDefault(d.gestureLongPress),

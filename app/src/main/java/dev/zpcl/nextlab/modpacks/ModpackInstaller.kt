@@ -12,9 +12,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal data class ModpackRequest(val file: CatalogFile?, var name: String = "", val source: DownloadSource = DownloadSource.Auto, val localArchive: File? = null, val displayName: String? = null)
-internal enum class ModpackStep { Package, Parse, Name, Game, Dependencies, Overrides, Finish }
+internal enum class ModpackStep { Package, Parse, Name, Dependencies, Overrides, Game, Finish }
 internal sealed interface ModpackStage {
-    data class Running(val step: ModpackStep, val detail: String, val done: Int = 0, val total: Int = 0) : ModpackStage
+    data class Running(
+        val step: ModpackStep, val detail: String, val done: Int = 0, val total: Int = 0,
+        val substep: Int = 0, val substeps: Int = 1,
+    ) : ModpackStage {
+        val remaining: Int get() = when (step) {
+            ModpackStep.Package -> 1
+            else -> (total - done).coerceAtLeast(0)
+        }
+
+        // 按安装阶段计总进度，原版安装阶段再按实际安装计划细分。
+        fun overall(): Float {
+            val fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+            val inside = (substep + fraction) / substeps
+            return ((step.ordinal + inside) / ModpackStep.Finish.ordinal).coerceIn(0f, 1f)
+        }
+    }
     data class AwaitingName(val defaultName: String) : ModpackStage
     data class Finished(val versionName: String) : ModpackStage
     data class Failed(val message: String, val cancelled: Boolean = false) : ModpackStage
@@ -41,9 +56,21 @@ internal object ModpackArchive {
 
     fun parse(file: File): ParsedModpack = ZipFile(file).use { zip ->
         require(zip.size() in 1..MAX_ENTRIES) { "整合包文件数量异常。" }
-        val mr = zip.getEntry("modrinth.index.json")
-        val cf = zip.getEntry("manifest.json")
-        require(mr == null || cf == null) { "发现两种整合包清单。" }
+        // 整合包可能由文件管理器重新压缩，保留了外层目录、./ 或 Windows 分隔符。
+        val candidates = zip.entries().asSequence().filterNot { it.isDirectory }.filter {
+            val path = archivePath(it.name)
+            val filename = path.substringAfterLast('/')
+            !path.startsWith("__MACOSX/") && (filename.equals("modrinth.index.json", true) ||
+                filename.equals("manifest.json", true))
+        }.groupBy { archivePath(it.name).count { c -> c == '/' } }
+        val manifests = candidates.minByOrNull { it.key }?.value.orEmpty()
+        require(manifests.size <= 1) { "压缩包中有多份整合包清单，请单独选择一个整合包。" }
+        val manifest = manifests.singleOrNull() ?: throw IOException(
+            "未找到 modrinth.index.json 或 manifest.json。请检查是否选择了客户端整合包，或解压外层 ZIP 后选择其中的 .mrpack 文件。"
+        )
+        val path = safeRelative(archivePath(manifest.name))
+        val base = path.removeSuffix(path.substringAfterLast('/'))
+        val mr = manifest.takeIf { path.substringAfterLast('/').equals("modrinth.index.json", true) }
         val pack = when {
             mr != null -> {
                 require(mr.size in 1..MAX_MANIFEST) { "Modrinth 清单大小异常。" }
@@ -76,7 +103,8 @@ internal object ModpackArchive {
                 val overrides = listOf("overrides", "client-overrides")
                 ParsedModpack(ParsedModpack.Format.MODRINTH, game, loaders.firstOrNull()?.first, loaders.firstOrNull()?.second, files, overrides, packName)
             }
-            cf != null -> {
+            else -> {
+                val cf = manifest
                 require(cf.size in 1..MAX_MANIFEST) { "CurseForge 清单大小异常。" }
                 val root = zip.getInputStream(cf).use { JsonParser.parseReader(it.bufferedReader()).asJsonObject }
                 require(root.get("manifestType")?.asString == "minecraftModpack") { "不支持的 CurseForge 整合包类型。" }
@@ -95,11 +123,11 @@ internal object ModpackArchive {
                 val overrides = listOf(safeRelative((root.get("overrides")?.asString ?: "overrides").trimEnd('/')))
                 ParsedModpack(ParsedModpack.Format.CURSEFORGE, game, loaders.firstOrNull()?.first, loaders.firstOrNull()?.second, files, overrides, packName)
             }
-            else -> throw IOException("ZIP 中未找到 Modrinth 或 CurseForge 整合包清单。")
         }
         require(pack.files.size <= MAX_ENTRIES) { "清单文件数量超出限制。" }
-        overrides(zip, pack.overrides)
-        pack
+        val located = pack.copy(overrides = pack.overrides.map { base + it })
+        overrides(zip, located.overrides)
+        located
     }
 
     fun trustedPackUrl(raw: String): Boolean {
@@ -118,14 +146,17 @@ internal object ModpackArchive {
         return parts.joinToString("/")
     }
 
+    private fun archivePath(raw: String): String = raw.replace('\\', '/').removePrefix("./")
+
     fun overrides(zip: ZipFile, prefixes: List<String>): Map<String, java.util.zip.ZipEntry> {
         val result = linkedMapOf<String, java.util.zip.ZipEntry>()
         var total = 0L
         for (prefix in prefixes) {
             val seen = hashSetOf<String>()
             for (entry in zip.entries().asSequence()) {
-                if (entry.isDirectory || !entry.name.startsWith("$prefix/")) continue
-                val path = safeRelative(entry.name.removePrefix("$prefix/"))
+                val name = archivePath(entry.name)
+                if (entry.isDirectory || !name.startsWith("$prefix/", ignoreCase = true)) continue
+                val path = safeRelative(name.substring(prefix.length + 1))
                 require(seen.add(path.lowercase())) { "重复的覆盖文件：$path" }
                 require(entry.size in 0..(MAX_OVERRIDE_TOTAL - total)) { "覆盖文件大小超出限制：$path" }
                 total += entry.size
@@ -218,20 +249,57 @@ internal object ModpackInstaller {
         }
     }
 
+    /** 只从已安装实例的资源目录复用文件。复制后校验，避免共享文件被另一实例改写。 */
+    internal fun localFiles(root: File, files: List<PackFile>): Map<String, List<File>> {
+        val folders = setOf("mods", "resourcepacks", "shaderpacks")
+        val wanted = files.mapTo(hashSetOf()) { it.path }
+        val index = mutableMapOf<String, MutableList<File>>()
+        val versions = File(root, "versions").listFiles().orEmpty()
+        for (instance in listOf(root) + versions) {
+            if (!instance.isDirectory || java.nio.file.Files.isSymbolicLink(instance.toPath())) continue
+            for (folder in folders) {
+                val source = File(instance, folder)
+                if (java.nio.file.Files.isSymbolicLink(source.toPath())) continue
+                for (file in source.listFiles().orEmpty()) {
+                    val path = folder + "/" + file.name.removeSuffix(".disabled")
+                    if (path !in wanted || !file.isFile || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
+                    index.getOrPut(path) { mutableListOf() }.add(file)
+                }
+            }
+        }
+        return index
+    }
+
+    internal fun reuse(task: DownloadTask, candidates: List<File>): Boolean {
+        if (task.sha1 == null && task.sha512 == null) return false
+        for (source in candidates) {
+            if (task.size != null && source.length() != task.size) continue
+            try {
+                source.copyTo(task.target, bufferSize = 64 * 1024)
+                if (GameDownloader.satisfied(task)) return true
+            } catch (_: IOException) {
+                // 本地副本不可用时继续尝试其他实例或下载。
+            }
+            task.target.delete()
+        }
+        return false
+    }
+
     private suspend fun prepare(archive: File, pack: ParsedModpack, dir: File, request: ModpackRequest,
                                 progress: DownloadProgress, report: (ModpackStage) -> Unit) {
+        val sections = if (pack.format == ParsedModpack.Format.MODRINTH) 2 else 3
         val files = if (pack.format == ParsedModpack.Format.MODRINTH) pack.files else {
             val count = pack.files.size
             val resolved = arrayOfNulls<PackFile>(count)
             val done = java.util.concurrent.atomic.AtomicInteger()
-            report(ModpackStage.Running(ModpackStep.Dependencies, "解析整合包文件", 0, count))
+            report(ModpackStage.Running(ModpackStep.Dependencies, "解析整合包文件", 0, count, 0, sections))
             GameDownloader.runQueue(count, GameDownloader.defaultParallel.coerceAtMost(8)) { index ->
                 val ref = requireNotNull(pack.files[index].curse)
                 val url = "https://mod.mcimirror.top/curseforge/v1/mods/${ref.project}/files/${ref.file}"
                 resolved[index] = curseFile(ref, GameDownloader.text(url, request.source))
                 val completed = done.incrementAndGet()
                 if (completed % 8 == 0 || completed == count)
-                    report(ModpackStage.Running(ModpackStep.Dependencies, "解析整合包文件", completed, count))
+                    report(ModpackStage.Running(ModpackStep.Dependencies, "解析整合包文件", completed, count, 0, sections))
             }
             resolved.requireNoNulls().asList()
         }
@@ -241,8 +309,22 @@ internal object ModpackInstaller {
             val tasks = files.map {
                 DownloadTask(File(dir, it.path), it.downloads.first(), it.sha1, it.size, it.downloads.drop(1), it.sha512)
             }
-            report(ModpackStage.Running(ModpackStep.Dependencies, "下载整合包文件", 0, tasks.size))
-            GameDownloader.fetchAll(tasks, request.source, progress)
+            val local = localFiles(requireNotNull(dir.parentFile), files)
+            val pending = java.util.concurrent.ConcurrentLinkedQueue<DownloadTask>()
+            progress.bytes.set(0)
+            progress.doneFiles.set(0)
+            progress.totalFiles.set(tasks.size)
+            report(ModpackStage.Running(ModpackStep.Dependencies, "校验并复用本地模组", 0, tasks.size, sections - 2, sections))
+            GameDownloader.runQueue(tasks.size, 4) { index ->
+                val task = tasks[index]
+                if (!reuse(task, local[files[index].path].orEmpty())) pending.add(task)
+                progress.doneFiles.incrementAndGet()
+            }
+            val reused = tasks.size - pending.size
+            progress.doneFiles.set(reused)
+            progress.totalFiles.set(reused)
+            report(ModpackStage.Running(ModpackStep.Dependencies, "下载整合包文件（已复用 $reused 个）", reused, tasks.size, sections - 1, sections))
+            GameDownloader.fetchAll(pending.toList(), request.source, progress, modpack = true)
             report(ModpackStage.Running(ModpackStep.Overrides, "安装整合包配置文件", 0, entries.size))
             extract(zip, entries, dir, report)
         }
@@ -256,7 +338,9 @@ internal object ModpackInstaller {
                 val file = request.file ?: throw IOException("整合包文件信息缺失。")
                 val url = file.url ?: throw IOException("平台没有提供整合包下载地址。")
                 report(ModpackStage.Running(ModpackStep.Package, "下载整合包"))
-                GameDownloader.fetch(DownloadTask(archive, url, file.sha1, file.sizeBytes), request.source, progress)
+                val source = if (request.source == DownloadSource.Auto) DownloadSource.Official else request.source
+                progress.totalBytes.set(file.sizeBytes ?: 0L)
+                GameDownloader.fetch(DownloadTask(archive, url, file.sha1, file.sizeBytes), source, progress)
             }
             report(ModpackStage.Running(ModpackStep.Parse, "解析整合包清单"))
             val parsed = ModpackArchive.parse(archive)
@@ -279,11 +363,13 @@ internal object ModpackInstaller {
                 if (!target.mkdir()) throw IOException("无法创建独立实例目录：$name")
                 try {
                     val installReq = InstallRequest(version, name, parsed.loader, parsed.loaderVersion, request.source)
+                    val plan = InstallStep.plan(installReq)
                     report(ModpackStage.Running(ModpackStep.Game, "安装 Minecraft ${parsed.gameVersion}"))
                     GameInstaller.install(context, installReq, progress) { stage ->
                         if (stage is InstallStage.Running) report(ModpackStage.Running(ModpackStep.Game,
                             stage.step.label(installReq) + stage.detail.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
-                            stage.done, stage.total))
+                            progress.doneFiles.get(), progress.totalFiles.get(),
+                            plan.indexOf(stage.step).coerceAtLeast(0), plan.size))
                     }
                     GameLayout.resolve(root, name)
                     ensureActive()

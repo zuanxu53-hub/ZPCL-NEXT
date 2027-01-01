@@ -206,14 +206,8 @@ class EditorView(context: Context, private val layout: () -> ControlLayout) : Vi
     private fun handleCenter(b: ControlButton): Pair<Float, Float> = bounds(b).let { it.right to it.bottom }
 
     override fun onDraw(c: Canvas) {
-        val horizon = height * 0.45f
-        if (gameBackdrop) {
-            // 游戏内编辑保持透明：清除本 View 画布，不遮挡下面的游戏。
-            c.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-        } else {
-            // 独立编辑器使用用户要求的纯白背景。
-            c.drawColor(editorBackground)
-        }
+        // 游戏内不绘制背景，让下方的 Surface 直接显示每一帧。
+        if (!gameBackdrop) c.drawColor(editorBackground)
         if (!preview && snap > 0) {
             val step = dp(24f)
             var x = 0f; while (x < width) { c.drawLine(x, 0f, x, height.toFloat(), grid); x += step }

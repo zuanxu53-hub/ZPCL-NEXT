@@ -83,7 +83,12 @@ private fun otherHidden(index: Int) = PclPersonalize.isHidden(PclHiddenKeys.othe
 internal object PclPendingSection {
     private var download: Int? = null
     // 版本管理沿用 0 原版、1—5 社区资源的逻辑编号，Starling 只占用左栏的第二行。
-    fun openDownload(index: Int) { download = if (index > 0) index + 1 else 0 }
+    private var rustTarget: Int? = null
+    fun openDownload(index: Int, rust: Boolean = false) {
+        download = if (index > 0) index + 1 else 0
+        rustTarget = download.takeIf { rust }
+    }
+    fun takeRustTarget() = rustTarget.also { rustTarget = null }
     fun takeDownload(): Int? = download.also { download = null }
 }
 
@@ -135,6 +140,9 @@ internal fun PclShellBody(
     var selected by rememberSaveable(state.tab.name, state.editingId) {
         mutableIntStateOf(if (state.tab == Tab.DOWNLOAD) PclPendingSection.takeDownload() ?: 0 else 0)
     }
+    val rustTarget = rememberSaveable(state.tab.name) {
+        if (state.tab == Tab.DOWNLOAD) PclPendingSection.takeRustTarget() ?: -1 else -1
+    }
     var downloadRefresh by remember { mutableIntStateOf(0) }
     val catalogState = rememberSaveableStateHolder()
     val pageState = rememberSaveableStateHolder()
@@ -162,7 +170,7 @@ internal fun PclShellBody(
         state.tab == Tab.HOME -> PclDimens.leftPanelWidth
         state.tab == Tab.SERVERS -> 0.dp
         state.tab == Tab.INSTANCES -> PclDimens.leftPanelWidth
-        state.tab == Tab.VERSION -> pclLeftPanelWidth(if (state.editingProfile?.version == RustGame.VERSION) versionLabels.take(4) else versionLabels)
+        state.tab == Tab.VERSION -> pclLeftPanelWidth(versionLabels)
         state.tab == Tab.DOWNLOAD -> pclLeftPanelWidth(downloadLabels)
         state.tab == Tab.ENGINE -> pclLeftPanelWidth(setupLabels)
         state.tab == Tab.MORE -> pclLeftPanelWidth(otherLabels)
@@ -204,7 +212,7 @@ internal fun PclShellBody(
                     isResourceDetail || state.tab == Tab.SERVERS -> Unit
                     state.tab == Tab.HOME -> PclLaunchLeftColumn(state, actions, Modifier.fillMaxSize(), viewportHeight)
                     state.tab == Tab.INSTANCES -> PclInstanceLeft(state, actions)
-                    state.tab == Tab.VERSION -> PclVersionLeft(selected, state.editingProfile?.version == RustGame.VERSION) { selected = it }
+                    state.tab == Tab.VERSION -> PclVersionLeft(selected) { selected = it }
                     state.tab == Tab.DOWNLOAD -> PclSectionLeft(
                         entries = downloadEntries,
                         selected = selected,
@@ -223,6 +231,7 @@ internal fun PclShellBody(
                         },
                     )
                     state.tab == Tab.ENGINE -> PclSectionLeft(
+                        pluginSettings = true,
                         entries = setupEntries,
                         selected = selected,
                         hidden = ::setupHidden,
@@ -247,8 +256,8 @@ internal fun PclShellBody(
                         Box(area) { PclVanillaInstallPage(vanillaDetail, onCloseVanilla) }
                     } else {
                         key(selected) {
-                            catalogState.SaveableStateProvider(selected) {
-                                PclDownloadContent(selected, state, downloadRefresh, area, onOpenDownload)
+                            catalogState.SaveableStateProvider(if (rustTarget == selected) "rust-$selected" else selected) {
+                                PclDownloadContent(selected, state, downloadRefresh, area, onOpenDownload, rustTarget == selected)
                             }
                         }
                     }
@@ -317,6 +326,7 @@ internal fun PclShellBody(
 internal fun PclSectionLeft(
     entries: List<SideEntry>,
     selected: Int,
+    pluginSettings: Boolean = false,
     groupIndex: Int = -1,
     groupTitle: String? = null,
     withRefresh: Boolean = false,
@@ -355,6 +365,7 @@ internal fun PclSectionLeft(
                 }
             }
         }
+        if (pluginSettings) DynamicPluginSlots(PluginSlot.SETUP)
     }
 }
 

@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -70,6 +68,8 @@ internal fun PclGameErrorDialog(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val facts = remember(report) { KiloCrashAnalysis.diagnosticFacts(report) }
+    val localAdvice = remember(facts) { facts?.let(KiloCrashAnalysis::localAdvice) }
+    var aiProgress by remember(report) { mutableStateOf("") }
     var aiOpen by remember(report) { mutableStateOf(false) }
     var aiAttempt by remember(report) { mutableIntStateOf(0) }
     var aiAnswer by remember(report) { mutableStateOf<String?>(null) }
@@ -77,7 +77,9 @@ internal fun PclGameErrorDialog(
     LaunchedEffect(report, aiOpen, aiAttempt) {
         if (!aiOpen || aiAttempt == 0 || aiAnswer != null) return@LaunchedEffect
         try {
-            aiAnswer = KiloCrashAnalysis.analyze(report, AiSetup.ensureLoaded(context))
+            aiAnswer = KiloCrashAnalysis.analyze(facts ?: return@LaunchedEffect, AiSetup.ensureLoaded(context)) { label, text ->
+                aiProgress = if (text.isEmpty()) "正在请求 $label……" else "$label · 正在生成\n\n$text"
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: java.io.IOException) {
@@ -88,28 +90,51 @@ internal fun PclGameErrorDialog(
     var link by remember(report) { mutableStateOf<String?>(null) }
     var failure by remember(report) { mutableStateOf<String?>(null) }
     var rejected by remember(report) { mutableStateOf(false) }
+    var excerpt by remember(report) { mutableStateOf<String?>(null) }
+    var preview by remember(report) { mutableStateOf(false) }
     if (sharing) {
         val url = link
-        if (url == null && failure == null) LaunchedEffect(report) {
+        if (url == null && failure == null && !preview) LaunchedEffect(report, excerpt) {
             try {
                 rejected = false
-                link = upload(report)
+                link = upload(excerpt?.let { GameErrorReport("", it) } ?: report)
             }
             catch (e: CancellationException) { throw e }
-            catch (e: Fylog.Rejected) { rejected = true; failure = e.message }
+            catch (e: Fylog.Rejected) {
+                if (excerpt == null) {
+                    excerpt = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        Fylog.excerpt(report.output).takeIf { it.isNotBlank() }
+                    }
+                    preview = excerpt != null
+                }
+                rejected = true
+                failure = e.message
+            }
             catch (e: java.io.IOException) { failure = e.message ?: "上传失败，请重试。" }
             catch (_: Exception) { failure = "上传日志失败，请重试。" }
         }
-        PclMsgDialog(title = "分享游戏日志", onDismiss = { sharing = false; failure = null },
+        PclMsgDialog(title = "分享游戏日志", onDismiss = {
+            sharing = false
+            failure = null
+            preview = false
+            if (link == null) excerpt = null
+        },
             maxWidth = 460.dp, buttons = { msg ->
                 PclMsgButton(if (url == null && failure == null) "取消" else "返回") { msg.close() }
+                if (preview) {
+                    PclMsgButton("上传摘要", PclColorState.Highlight) {
+                        preview = false
+                        failure = null
+                    }
+                }
                 if (failure != null && !rejected) {
                     PclMsgButton("重试", PclColorState.Highlight) { failure = null }
                 }
                 if (url != null) {
                     PclMsgButton("打开链接") {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            .onFailure { Toast.makeText(context, "无法打开浏览器，请复制链接。", Toast.LENGTH_SHORT).show() }
+                        OpenConfirmation.link(context, "分享游戏日志", url) {
+                            Toast.makeText(context, "无法打开浏览器，请复制链接。", Toast.LENGTH_SHORT).show()
+                        }
                     }
                     PclMsgButton("复制链接", PclColorState.Highlight) {
                         val copied = runCatching {
@@ -120,32 +145,45 @@ internal fun PclGameErrorDialog(
                     }
                 }
             }) {
+            if (excerpt == null && report.fullOutput?.sharePreview == true) {
+                PclMsgText("日志超过 20 MiB，仅分享开头的启动信息和末尾的崩溃输出。")
+            }
             if (url != null) {
-                PclMsgText("日志已上传到枫迹日志。请只将链接发给信任的人。")
+                PclMsgText(if (excerpt == null) "日志已上传到枫迹日志。请只将链接发给信任的人。"
+                    else "已分享崩溃摘要。请只将链接发给信任的人。")
                 SelectionContainer { PclMsgText(url, color = dev.zpcl.nextlab.pcltheme.pclPalette.color2) }
             } else {
                 PclMsgText(Fylog.FILE_NAME)
-                PclMsgText(failure ?: "正在上传脱敏后的游戏日志……")
+                PclMsgText(failure ?: if (excerpt == null) "正在上传脱敏后的游戏日志……" else "正在上传崩溃摘要……")
+                if (preview) {
+                    PclMsgText("可以只分享以下错误和堆栈。请先检查内容，再点「上传摘要」。")
+                    SelectionContainer { PclMsgText(excerpt.orEmpty(), fontSize = 12) }
+                }
             }
         }
     } else if (aiOpen) {
-        fun back() { aiOpen = false; aiAttempt = 0; aiError = null }
+        fun back() { aiOpen = false; aiAttempt = 0; aiError = null; aiProgress = "" }
         PclMsgDialog(title = "AI 分析", onDismiss = ::back, buttons = { msg ->
             PclMsgButton("返回") { msg.close() }
             if (facts != null && aiAnswer == null && (aiAttempt == 0 || aiError != null)) {
                 PclMsgButton(if (aiAttempt == 0) "同意并分析" else "重试", PclColorState.Highlight) {
                     aiError = null
+                    aiProgress = ""
                     aiAttempt++
                 }
             }
         }) {
+            if (aiAnswer == null && localAdvice != null) PclMsgText("本地初步诊断 · $localAdvice")
             when {
                 aiAnswer != null -> SelectionContainer { PclMsgText(aiAnswer.orEmpty()) }
                 aiError != null -> PclMsgText(aiError.orEmpty())
-                aiAttempt != 0 -> PclMsgText("正在分析错误……")
+                aiAttempt != 0 -> PclMsgText(aiProgress.ifEmpty { "正在分析错误……" })
                 facts == null -> PclMsgText("这份报告里没有可分析的日志内容。请先点「查看输出」确认有游戏输出，或导出错误报告。")
                 else -> {
-                    PclMsgText("确认后将**脱敏后的完整游戏日志**（约 ${facts.length} 字）发送给第三方免费 AI 服务。" +
+                    val plan = AiSetup.ensureLoaded(context).plan()
+                    val names = plan.joinToString(" → ") { it.label }
+                    val notice = if (plan.size > 1) "失败时会依次转发给下一通道。" else ""
+                    PclMsgText("确认后将脱敏日志（约 ${facts.length} 字）发送至 $names。$notice" +
                         "账号令牌、Bearer 凭据等已替换成占位符；服务商可能记录请求和回复。")
                     PclMsgText(facts.take(1200) + if (facts.length > 1200) "\n…（其余 ${facts.length - 1200} 字将一并发送）" else "")
                 }
@@ -166,6 +204,7 @@ internal fun PclGameErrorDialog(
             PclButton("导出错误报告", height = 30.dp, contentPadding = PaddingValues(horizontal = 10.dp), onClick = export)
         }) {
             PclMsgText(report.detail)
+            PluginActions(PluginScene(PluginSlot.CRASH, crash = report.detail))
             PclMsgText("点击「分享链接」将把脱敏后的游戏崩溃前输出以 ${Fylog.FILE_NAME} 上传至枫迹日志。持有链接的人均可查看，请先检查私人信息。",
                 last = true, color = dev.zpcl.nextlab.pcltheme.pclPalette.gray2, fontSize = 13)
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),

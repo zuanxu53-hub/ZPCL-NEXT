@@ -17,7 +17,9 @@ import java.io.File
 /** 内置的免费通道；[CUSTOM] 让用户填任意 OpenAI 兼容端点。 */
 internal enum class AiProvider(val label: String) {
     AUTO("自动选择（推荐）"),
-    POLLINATIONS("Pollinations（免密钥，最快）"),
+    JARVISCLAW("JarvisClaw（免密钥）"),
+    OVHCLOUD("OVHcloud（免密钥）"),
+    POLLINATIONS("Pollinations（免密钥）"),
     KILO("Kilo 免费模型（免密钥，较慢）"),
     CUSTOM("自定义 OpenAI 兼容端点"),
 }
@@ -39,13 +41,14 @@ internal data class AiSetup(
     /**
      * 当前配置实际会尝试的顺序。
      *
-     * [AiProvider.AUTO] 走 Pollinations 再退 Kilo；显式选择时只走该通道，
+     * [AiProvider.AUTO] 依次尝试三个免费端点；显式选择时只走该通道，
      * 这样用户在自定义端点出错时能立刻看到错误，而不是被悄悄换回内置通道。
      */
     fun plan(): List<AiEndpoint> = when (provider) {
-        AiProvider.AUTO -> listOf(AiEndpoint(PollinationsUrl, "openai", "Pollinations", extraPrivate = true),
-            AiEndpoint(KiloUrl, "kilo-auto/free", "Kilo", maxTokens = 1600))
-        AiProvider.POLLINATIONS -> listOf(AiEndpoint(PollinationsUrl, "openai", "Pollinations", extraPrivate = true))
+        AiProvider.AUTO -> listOf(jarvis, ovh, pollinations)
+        AiProvider.JARVISCLAW -> listOf(jarvis)
+        AiProvider.OVHCLOUD -> listOf(ovh)
+        AiProvider.POLLINATIONS -> listOf(pollinations)
         AiProvider.KILO -> listOf(AiEndpoint(KiloUrl, "kilo-auto/free", "Kilo", maxTokens = 1600))
         AiProvider.CUSTOM -> if (customReady) listOf(
             AiEndpoint(customUrl.trim(), customModel.trim(), "自定义端点", apiKey = customKey.trim()),
@@ -64,6 +67,12 @@ internal data class AiSetup(
     companion object {
         const val PollinationsUrl = "https://text.pollinations.ai/openai"
         const val KiloUrl = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
+
+        private val jarvis = AiEndpoint("https://api.jarvisclaw.ai/v1/chat/completions",
+            "auto/free", "JarvisClaw", stream = true)
+        private val ovh = AiEndpoint("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
+            "gpt-oss-120b", "OVHcloud", stream = true)
+        private val pollinations = AiEndpoint(PollinationsUrl, "openai", "Pollinations", extraPrivate = true, stream = true)
 
         var current by mutableStateOf(AiSetup())
             private set
@@ -108,6 +117,7 @@ internal data class AiEndpoint(
     val model: String,
     val label: String,
     val apiKey: String = "",
+    val stream: Boolean = false,
     val maxTokens: Int = 0,
     /** Pollinations 私有模式：不在公共列表里展示这次对话。 */
     val extraPrivate: Boolean = false,

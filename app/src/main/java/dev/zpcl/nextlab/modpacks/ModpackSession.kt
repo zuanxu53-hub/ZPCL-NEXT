@@ -51,8 +51,18 @@ internal object ModpackSession {
                     val now = currentProgress.bytes.get()
                     withContext(Dispatchers.Main) {
                         if (taskId != id || !running) return@withContext
-                    speed = (now - last) * 2
-                        if (current is ModpackStage.Running) { stage = current; revision++ }
+                        speed = (now - last).coerceAtLeast(0L) * 2
+                        val active = stage as? ModpackStage.Running ?: return@withContext
+                        val packageBytes = currentProgress.totalBytes.get()
+                        if (active.step == ModpackStep.Package && packageBytes > 0) {
+                            val percent = (now * 100L / packageBytes).coerceIn(0L, 99L)
+                            stage = active.copy(done = percent.toInt(), total = 100)
+                        } else if (active.step == ModpackStep.Dependencies && currentProgress.totalFiles.get() > 0) {
+                            stage = active.copy(done = currentProgress.doneFiles.get().coerceAtMost(active.total))
+                        } else if (active.step == ModpackStep.Game) {
+                            stage = active.copy(done = currentProgress.doneFiles.get(), total = currentProgress.totalFiles.get())
+                        }
+                        revision++
                     }
                     last = now
                 }

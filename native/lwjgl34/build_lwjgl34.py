@@ -18,6 +18,7 @@ import concurrent.futures as cf
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -139,6 +140,43 @@ def link(cc, objs, out: Path, extra, version_script=None):
     run(cmd)
 
 
+def gl_sources(gl: Path, stage: Path):
+    """Match each JNI dispatch to the slot read by Minecraft's GLCapabilities."""
+    generated = gl / 'generated'
+    java = (generated / 'java/org/lwjgl/opengl/GLCapabilities.java').read_text(encoding='utf-8')
+    slots = dict(re.findall(r'(\w+) = caps\.get\((\d+)\);', java))
+    # Canonical name=slot lines from Mojang lwjgl-opengl-3.4.3.jar (sorted by name).
+    layout = ''.join(f'{name}={slots[name]}\n' for name in sorted(slots))
+    if hashlib.sha256(layout.encode()).hexdigest() != '42f10cd629e776f880aaebf7edccdfc5e1b3aebc0456147110916049e108c95a':
+        die('GLCapabilities 与 Minecraft 3.4.3 的函数表不匹配')
+    stage.mkdir(parents=True, exist_ok=True)
+    sources = []
+    calls = changed = 0
+    pattern = re.compile(r'(\b(\w+) = \(\w+\)tlsGetFunction\()(\d+)\)')
+
+    def align(match):
+        nonlocal changed
+        slot = slots[match[2]]
+        changed += slot != match[3]
+        return match[1] + slot + ')'
+
+    for src in sorted((generated / 'c').glob('*.c')):
+        if src.name == 'org_lwjgl_opengl_WGL.c':
+            continue
+        text = src.read_text(encoding='utf-8')
+        aligned, count = pattern.subn(align, text)
+        if count != text.count('tlsGetFunction('):
+            die(f'Unrecognized OpenGL dispatch in {src.name}')
+        calls += count
+        target = stage / src.name
+        target.write_bytes(aligned.encode())
+        sources.append(target)
+    if calls != 2270:
+        die(f'Expected 2270 OpenGL JNI calls, found {calls}')
+    print(f'OpenGL JNI: {calls} checked, {changed} slots corrected')
+    return sources
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     cli.add_argument('--lwjgl', required=True, type=Path)
@@ -212,7 +250,7 @@ def main():
 
     # ---- liblwjgl_opengl.so ----
     gl = lw / 'opengl/src'
-    glsrc = [p for p in sorted((gl / 'generated/c').glob('*.c')) if p.name != 'org_lwjgl_opengl_WGL.c']
+    glsrc = gl_sources(gl, work / 'gl-aligned')
     objs = compile_all(cc, glsrc, [*lwc, f'-I{gl / "main/c"}'], work / 'opengl', a.jobs)
     link(cc, objs, a.out / 'liblwjgl_opengl.so', ['-ldl'], vs)
 

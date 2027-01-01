@@ -171,7 +171,10 @@ object Terracotta {
     private fun scheduleVpnFallback() {
         vpnFallbackJob?.cancel()
         vpnFallbackJob = runtimeScope.launch {
-            delay(VPN_REQUEST_FALLBACK_DELAY)
+            // 游戏侧已在建房或加入前完成授权，通常没有前台联机页接收请求。
+            val authorizedInGame = _vpnRequests.subscriptionCount.value == 0 &&
+                appContext?.let { runCatching { VpnService.prepare(it) == null }.getOrDefault(false) } == true
+            if (!authorizedInGame) delay(VPN_REQUEST_FALLBACK_DELAY)
             val pending = try { TerracottaAndroidAPI.getPendingVpnServiceRequest() } catch (_: IllegalStateException) { null }
                 ?: return@launch
             val ctx = appContext ?: return@launch

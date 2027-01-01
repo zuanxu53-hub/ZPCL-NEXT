@@ -6,9 +6,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -94,8 +94,23 @@ internal object KiloCrashAnalysis {
         }
     }
 
+    fun localAdvice(facts: String): String? = when {
+        facts.contains("OutOfMemoryError: Java heap space", true) ->
+            "Java 堆内存不足。检查内存分配，尝试降低材质包分辨率或减少模组。"
+        facts.contains("UnsupportedClassVersionError", true) ->
+            "Java 版本不匹配。请核对游戏和模组要求的 Java 版本。"
+        facts.contains("modresolutionexception: duplicate", true) ->
+            "发现重复模组。请检查同一模组的多个版本。"
+        facts.contains("incompatible mods found", true) ->
+            "发现模组冲突或依赖缺失。请检查加载器列出的依赖版本。"
+        facts.contains("VK_ERROR_DEVICE_LOST", true) ->
+            "Vulkan 设备丢失。可先关闭光影并降低渲染距离后重试。"
+        else -> null
+    }
+
     internal fun body(facts: String, endpoint: AiEndpoint): String = JsonObject().apply {
         addProperty("model", endpoint.model)
+        if (endpoint.stream) addProperty("stream", true)
         // Kilo 会先产推理过程，推理同样吃 token；实测 1600 才能拿到完整三段式。
         // 其它端点留空用服务端默认，避免把上限压得太死又截断正文。
         if (endpoint.maxTokens > 0) addProperty("max_tokens", endpoint.maxTokens)
@@ -119,15 +134,20 @@ internal object KiloCrashAnalysis {
         "不要开场白和总结，不要索要账号凭据，不要建议删除存档或关闭系统安全功能。"
 
     /** 按用户在设置里选的通道分析；自动选择会先快后慢，显式选择只走该通道。 */
-    suspend fun analyze(report: GameErrorReport, setup: AiSetup = AiSetup.current): String {
-        val facts = diagnosticFacts(report)
-            ?: throw IOException("这份报告里没有可分析的日志内容。请先点「查看输出」确认有游戏输出，或导出错误报告。")
+    suspend fun analyze(
+        facts: String, setup: AiSetup, http: OkHttpClient = client,
+        firstTextTimeoutMs: Long = 10_000L, progress: (String, String) -> Unit
+    ): String {
         val plan = setup.plan()
         if (plan.isEmpty()) throw IOException("所选通道还没配置完整。请到「设置 → 其他 → AI 分析」填写端点地址。")
         var last: IOException? = null
         for (endpoint in plan) {
             try {
-                return call(endpoint, facts)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                progress(endpoint.label, "")
+                return call(http, endpoint, facts, firstTextTimeoutMs) { progress(endpoint.label, it) }
+            } catch (_: IllegalArgumentException) {
+                throw IOException("请检查 AI 端点地址和密钥格式。")
             } catch (e: IOException) {
                 last = e
             }
@@ -135,26 +155,53 @@ internal object KiloCrashAnalysis {
         throw last ?: IOException("AI 分析暂不可用，请稍后重试。")
     }
 
-    private suspend fun call(endpoint: AiEndpoint, facts: String): String {
+    private suspend fun call(
+        http: OkHttpClient, endpoint: AiEndpoint, facts: String, firstTextTimeoutMs: Long,
+        partial: (String) -> Unit
+    ): String {
         val builder = Request.Builder().url(endpoint.url)
         if (endpoint.apiKey.isNotEmpty()) builder.header("Authorization", "Bearer ${endpoint.apiKey}")
         val request = builder.post(body(facts, endpoint).toRequestBody("application/json".toMediaType())).build()
-        return suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    continuation.resumeWithException(IOException("无法连接 ${endpoint.label}，请检查网络后重试。"))
-                }
-                override fun onResponse(call: Call, response: Response) {
-                    val result = runCatching { response.use { parseResponse(it, endpoint) } }
-                    result.fold(continuation::resume, continuation::resumeWithException)
-                }
-            })
+        val call = http.newCall(request)
+        // 只限制首段可见正文的等待时间。收到正文后由 OkHttp 的常规超时保护整次请求。
+        val started = CompletableDeferred<Unit>()
+        val result = CompletableDeferred<String>()
+        result.invokeOnCompletion { started.complete(Unit) } // HTTP 错误和非流式回复也要立即唤醒等待方
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                result.completeExceptionally(IOException("无法连接 ${endpoint.label}，请检查网络后重试。", e))
+            }
+            override fun onResponse(call: Call, response: Response) {
+                var hasText = false
+                runCatching {
+                    response.use {
+                        parseResponse(it, endpoint) { text ->
+                            if (!hasText && text.isNotBlank()) hasText = started.complete(Unit)
+                            if (hasText && result.isActive) partial(text)
+                        }
+                    }
+                }.fold(result::complete, result::completeExceptionally)
+            }
+        })
+        try {
+            // 若首字与超时同时到达，只有成功完成 started 的一方能继续。
+            if (endpoint.stream && withTimeoutOrNull(firstTextTimeoutMs) { started.await() } == null &&
+                started.complete(Unit)) {
+                throw IOException("${endpoint.label} 未在规定时间内返回正文，请重试。")
+            }
+            return result.await()
+        } finally {
+            if (!result.isCompleted) {
+                result.cancel()
+                call.cancel()
+            }
         }
     }
 
-    private fun parseResponse(response: Response, endpoint: AiEndpoint): String {
+    private fun parseResponse(response: Response, endpoint: AiEndpoint, partial: (String) -> Unit): String {
+        if (response.isSuccessful && response.header("Content-Type").orEmpty().startsWith("text/event-stream", true)) {
+            return readStream(response.body?.source() ?: throw IOException("未收到分析结果。"), endpoint.label, partial)
+        }
         val raw = response.peekBody(256 * 1024L).string()
         if (!response.isSuccessful) {
             // Pollinations 的免费额度是「每 IP 每 45 秒一次」，用 402 + FREE_LIMIT 表达。
@@ -169,12 +216,46 @@ internal object KiloCrashAnalysis {
         return readAnswer(raw, endpoint.label)
     }
 
+    internal fun readStream(source: okio.BufferedSource, label: String, partial: (String) -> Unit): String {
+        val text = StringBuilder()
+        var remaining = 256 * 1024L
+        while (remaining > 0 && !source.exhausted()) {
+            val line = source.readUtf8LineStrict(remaining)
+            remaining -= line.toByteArray().size + 1
+            if (!line.startsWith("data:")) continue
+            val data = line.substring(5).trim()
+            if (data == "[DONE]") return validate(text.toString().trim(), label)
+            if (data.isEmpty()) continue
+            try {
+                val choices = JsonParser.parseString(data).asJsonObject.getAsJsonArray("choices")
+                if (choices.size() == 0) continue
+                val choice = choices[0].asJsonObject
+                val reason = choice.get("finish_reason")?.takeUnless { it.isJsonNull }?.asString
+                if (reason != null && reason != "stop") throw IOException("$label 的回答未完成。")
+                val chunk = choice.getAsJsonObject("delta")?.get("content")
+                if (chunk != null && !chunk.isJsonNull) {
+                    text.append(chunk.asString)
+                    if (text.length > 10_000) throw IOException("$label 的回答过长。")
+                    partial(text.toString())
+                }
+                if (reason == "stop") return validate(text.toString().trim(), label)
+            } catch (_: RuntimeException) {
+                throw IOException("$label 的流式回复格式异常。")
+            }
+        }
+        throw IOException("$label 的连接中断，请重试。")
+    }
+
     internal fun readAnswer(raw: String, providerLabel: String = "AI"): String {
         val answer = runCatching {
             JsonParser.parseString(raw).asJsonObject.getAsJsonArray("choices")[0].asJsonObject
                 .getAsJsonObject("message").get("content").asString.trim()
         }.getOrNull()?.takeIf(String::isNotBlank)?.take(10_000)
             ?: throw IOException("$providerLabel 未返回完整的分析，请重试。")
+        return validate(answer, providerLabel)
+    }
+
+    private fun validate(answer: String, providerLabel: String): String {
         val remedy = answer.substringAfter("解决方法", "").substringBefore("如何验证")
         if (answer.count { it in '\u4e00'..'\u9fff' } < 40 || remedy.count { it in '\u4e00'..'\u9fff' } < 12) {
             throw IOException("$providerLabel 没有返回完整的中文解决方法，请重试。")

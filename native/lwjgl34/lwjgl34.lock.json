@@ -62,13 +62,14 @@
   "libs": {
     "lwjgl343/libfreetype.so":     { "size": 713344, "sha256": "bdf52651fcb36254b468805160607a6c1a93cc3c0a5847018ac8e8c0908b1dc9" },
     "lwjgl343/liblwjgl.so":        { "size": 481568, "sha256": "c4d8ab181272a76ea59140d1e69351b394820d50ab94b688ec61e3bc4f3428d6" },
-    "lwjgl343/liblwjgl_opengl.so": { "size": 340944, "sha256": "12a841219cb6c05bc1e31a9256680398f81057c71793cd147d418ab575b24106" },
+    "lwjgl343/liblwjgl_opengl.so": { "size": 340944, "sha256": "da2399777d06df5ed8ca3e812cc65a1793435b6fc7666f1bb45eb12ddf6870ce" },
     "lwjgl343/liblwjgl_stb.so":    { "size": 420488, "sha256": "d8ca6e0cfe8930648a52a94a9e735c72812b120fe53d3d0ab8a5f5489039e246" },
     "sdl3/libSDL3.so":             { "size": 1888552, "sha256": "5f259bb02a68f4a70b15760c327e2c3e64a6f031b3a594277962462e42d16890" },
     "spirv/libshaderc.so":         { "size": 9271512, "sha256": "91a0296e0878bdc9e90d2bfdf728bbc1d576d6554104321a0c6dc91d8cdb0a5d" },
     "spirv/libspirv-cross.so":     { "size": 3347704, "sha256": "2263e472ec91e3beefb191d191c80f6cfc20fa2fd8091a1688aeb04ef488a81b" }
   },
   "verified": [
+    "OpenGL JNI：按 GLCapabilities.java 函数名对齐槽位，2270 个 ARM64 入口的表偏移均与 Mojang 3.4.3 natives-linux x64 一致。参考 lwjgl-opengl-3.4.3.jar SHA-256 a92cf30f25b6fb6066f3508511f83c5c4fe2a0cff14fc2e7373bc1f6c726374f",
     "JNI 导出与 Mojang natives-linux 3.4.3 逐符号比对：liblwjgl 只缺 8 个 JAWT（桌面 AWT，安卓无），opengl 2270、stb 224 完全一致",
     "libSDL3.so：两次独立构建逐字节一致；导出 SDL_ API 1269 个，与 Mojang natives-linux 只差 SDL_DYNAPI_entry（Linux 动态 API 覆盖入口，不影响调用）",
     "libshaderc.so：shaderc_* 45 个；LWJGL 3.4.1 SPV$Functions 所需 SPIRV-Tools 导出 55/55，构建后由 verify_shaderc_symbols.py 自动核对",

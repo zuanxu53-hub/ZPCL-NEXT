@@ -25,6 +25,7 @@ internal data class LaunchSpec(
      * 非空时启动器会加 authlib-injector 指向该账号的认证服务器。
      */
     val thirdPartyAccountId: String? = null,
+    val world: String? = null,
 )
 
 /** 本机路径；均为应用私有目录或 APK 原生库目录。 */
@@ -229,8 +230,13 @@ internal object GameLaunch {
             }
         }
         val game = profile.expand(profile.gameArgs, values)
-        return jvm + profile.mainClass + gameArguments(game) +
-            accountGameArguments(account, game) + LaunchSettings.splitArgs(options.gameArgs)
+        val args = gameArguments(game) + accountGameArguments(account, game) + LaunchSettings.splitArgs(options.gameArgs)
+        val world = spec.world
+        val launchArgs = if (world == null) args else {
+            WorldQuickPlay.checkSave(gameDirectory(dirs.gameRoot, profile.id, options), world)
+            WorldQuickPlay.arguments(args, world)
+        }
+        return jvm + profile.mainClass + launchArgs
     }
 
     /**

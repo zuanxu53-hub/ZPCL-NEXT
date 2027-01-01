@@ -30,6 +30,34 @@ class GameLaunchTest {
         return LaunchDirs(root, File("/apk/lib"), File(root, "cache"), File(root, "lwjgl.jar"))
     }
 
+    @Test fun quickPlayUsesOneFolderArgumentInTheSelectedInstanceOnly() {
+        val dirs = dirs()
+        val version = profile()
+        val options = LaunchOptions(gamePath = "instances/Custom", gameArgs =
+            "--server play.example.org --port 25565 --quickPlayMultiplayer=example.org --quickPlayRealms 1 --quickPlaySingleplayer old --demo")
+        val world = "Doğa evi"
+        val spec = LaunchSpec(version.id, 2048, "Alex", 640, 480, world = world)
+        fun launch(s: LaunchSpec) = GameLaunch.arguments(version, dirs, s, "lab", 4, "14", options)
+        File(dirs.gameRoot, "saves/$world/level.dat").apply { parentFile!!.mkdirs(); writeText("other") }
+        assertThrows(IllegalArgumentException::class.java) { launch(spec) }
+        File(dirs.gameRoot, "instances/Custom/saves/$world/level.dat").apply { parentFile!!.mkdirs(); writeText("world") }
+        val args = launch(spec)
+        assertEquals(listOf("--demo", "--quickPlaySingleplayer", world), args.takeLast(3))
+        assertEquals(1, args.count { it.startsWith("--quickPlay") })
+        assertFalse(args.contains("--server") || args.contains("--port"))
+        val normal = launch(spec.copy(world = null))
+        assertTrue("--server" in normal && world !in normal)
+        assertTrue(WorldQuickPlay.legacyVersion("1.19.4-Forge"))
+        assertFalse(WorldQuickPlay.legacyVersion("1.20.1"))
+        assertFalse(WorldQuickPlay.legacyVersion("26.3-Fabric"))
+    }
+
+    @Test fun quickPlayRejectsPathsAndCommandLines() {
+        for (name in listOf("../other", "a/b", "a\\b", "..", "", "--server", "first\n--server")) {
+            assertThrows(IllegalArgumentException::class.java) { WorldQuickPlay.checkName(name) }
+        }
+    }
+
     @Test fun forgeSdlClasspathReplacesLwjglCoreWithSinglePatchedOrgLwjglJar() {
         val root = Files.createTempDirectory("forge-sdl").toFile()
         val original = File(root, "libraries/org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3.jar")

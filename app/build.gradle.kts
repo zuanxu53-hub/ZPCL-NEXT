@@ -52,8 +52,8 @@ android {
         applicationId = "com.zpcl.next"
         minSdk = 26
         targetSdk = 36
-        versionCode = 82
-        versionName = "0.19.63-lab"
+        versionCode = 83
+        versionName = "0.1"
         // 正版登录的客户端 ID 只来自本机文件/环境变量，源码与仓库里都没有它的明文。
         buildConfigField("String", "OAUTH_CLIENT_ID", "\"$oauthClientIdValue\"")
         testInstrumentationRunner = "dev.zpcl.nextlab.tests.EngineAcceptance"
@@ -210,7 +210,7 @@ val verifyGuestLibraries by tasks.registering {
             val f = File(libs, name)
             check(f.length() == (row[2] as Number).toLong() && sha(f) == row[1]) { "客体原生库校验失败：$name" }
         }
-        val jarSpec = pojav["jar"] as Map<String, Any>
+        val jarSpec = pojav["alignedJar"] as Map<String, Any>
         check(jar.length() == (jarSpec["size"] as Number).toLong() && sha(jar) == jarSpec["sha256"]) { "lwjgl-glfw-classes.jar 校验失败" }
         marker.get().asFile.apply { parentFile.mkdirs(); writeText(table.values.joinToString("\n") { it[1].toString() }) }
     }
@@ -275,6 +275,7 @@ dependencies {
     implementation("androidx.compose.animation:animation-android:1.12.1")
     implementation("androidx.compose.material3:material3:1.5.0-beta02")
     implementation("org.tukaani:xz:1.10")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.81")
     // 只用来钩住游戏 JVM 的 exit()（思路同 FCL / ZL），MIT；1.1.x 起为 16 KB 页对齐。
     implementation("com.bytedance:bytehook:1.1.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

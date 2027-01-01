@@ -33,12 +33,14 @@ internal data class BundledComponent(
 
 internal object BundledComponents {
     private const val PREFS = "bundled_components_v1"
-    private const val LOADER_REVISION = "pcl2-components-v3"
-    internal const val LWJGL34_REVISION = "lwjgl-3.4.3/sdl-3.4.14/shaderc-spirv-55api-2/spvc-6c09849/forge-module-merge-2"
+    private const val LOADER_REVISION = "pcl2-components-v4"
+    internal const val LWJGL34_REVISION = "lwjgl-3.4.3/sdl-3.4.14/shaderc-spirv-55api-2/spvc-6c09849/forge-module-merge-2/gl-slots-1"
+
+    internal const val LEGACY_LWJGL_SHA256 = "b02c38e3c3738843920e58cb7e08d3e8550ed33ef02378db5bc9f3a22bbbd4bc"
 
     private val coreFiles = listOf(
         BundledComponent.AssetFile("lwjgl3/lwjgl-glfw-classes.jar", "lwjgl3/lwjgl-glfw-classes.jar",
-            "1bf89a90cbcc0bb4bd07511afc92e8345ff221d2a7ab1a04f2fcbc1bd09a3ffd"),
+            LEGACY_LWJGL_SHA256),
         BundledComponent.AssetFile("authlib/authlib-injector.jar", "authlib/authlib-injector.jar",
             "9c7f4343e6c82034958ffb48c14a2cb0c85928be7283103ce17da00c6d5a7b10"),
     )
@@ -49,7 +51,7 @@ internal object BundledComponents {
 
     internal val lwjgl34Files = listOf(
         BundledComponent.AssetFile("lwjgl34/liblwjgl.so", "liblwjgl.so", "c4d8ab181272a76ea59140d1e69351b394820d50ab94b688ec61e3bc4f3428d6"),
-        BundledComponent.AssetFile("lwjgl34/liblwjgl_opengl.so", "liblwjgl_opengl.so", "12a841219cb6c05bc1e31a9256680398f81057c71793cd147d418ab575b24106"),
+        BundledComponent.AssetFile("lwjgl34/liblwjgl_opengl.so", "liblwjgl_opengl.so", "da2399777d06df5ed8ca3e812cc65a1793435b6fc7666f1bb45eb12ddf6870ce"),
         BundledComponent.AssetFile("lwjgl34/liblwjgl_stb.so", "liblwjgl_stb.so", "d8ca6e0cfe8930648a52a94a9e735c72812b120fe53d3d0ab8a5f5489039e246"),
         BundledComponent.AssetFile("lwjgl34/libfreetype.so", "libfreetype.so", "bdf52651fcb36254b468805160607a6c1a93cc3c0a5847018ac8e8c0908b1dc9"),
         BundledComponent.AssetFile("lwjgl34/libSDL3.so", "libSDL3.so", "5f259bb02a68f4a70b15760c327e2c3e64a6f031b3a594277962462e42d16890"),

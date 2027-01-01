@@ -6,16 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AiSetupTest {
-    @Test fun autoUsesFastChannelFirstThenKilo() {
-        val plan = AiSetup().plan()
-        assertEquals(2, plan.size)
-        assertEquals("Pollinations", plan[0].label)
-        assertTrue(plan[0].url.contains("pollinations"))
-        assertTrue(plan[0].extraPrivate)
-        assertEquals("Kilo", plan[1].label)
-        // Kilo 需要更大的 token 预算，Pollinations 用服务端默认。
-        assertEquals(0, plan[0].maxTokens)
-        assertEquals(1600, plan[1].maxTokens)
+    @Test fun autoUsesOnlyFreeStreamingEndpoints() {
+        val plan = AiSetup(customKey = "private").plan()
+        assertEquals(listOf("JarvisClaw", "OVHcloud", "Pollinations"), plan.map { it.label })
+        assertEquals(listOf("auto/free", "gpt-oss-120b", "openai"), plan.map { it.model })
+        assertTrue(plan.all { it.apiKey.isEmpty() && it.stream })
+        assertTrue(plan.last().extraPrivate)
+        assertEquals(plan[0], AiSetup(AiProvider.JARVISCLAW).plan().single())
+        assertEquals(plan[1], AiSetup(AiProvider.OVHCLOUD).plan().single())
     }
 
     @Test fun explicitProviderDoesNotSilentlyFallBack() {

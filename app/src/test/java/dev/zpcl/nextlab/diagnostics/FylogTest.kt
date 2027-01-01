@@ -85,6 +85,24 @@ class FylogTest {
             JSONObject(decoded).getJSONArray("files").getJSONObject(0).getString("content"))
     }
 
+    @Test fun oversizedOutputSharesHeadAndCrashTailInOneLog() = runBlocking {
+        val file = temp.newFile()
+        java.io.RandomAccessFile(file, "rw").use {
+            it.writeBytes("Minecraft startup\n")
+            it.seek(GameLogFormat.SHARE_BYTES.toLong())
+            it.writeBytes("\n[Render thread/ERROR]: crash\n")
+        }
+        val snapshot = FullGameOutput(file, "")
+        assertTrue(snapshot.sharePreview)
+        Fylog.upload(GameErrorReport("analysis", "", snapshot), mock(200, """{"success":true,"id":"k7m2x9p","url":"$url"}"""))
+        val buffer = okio.Buffer()
+        request!!.body!!.writeTo(buffer)
+        val json = java.util.zip.GZIPInputStream(buffer.inputStream()).bufferedReader().use { JSONObject(it.readText()) }
+        val text = json.getJSONArray("files").getJSONObject(0).getString("content")
+        assertTrue(text.startsWith("Minecraft startup"))
+        assertTrue(text.endsWith("crash\n"))
+    }
+
     @Test fun neverUploadsNextSessionsOutput() = runBlocking {
         val file = temp.newFile().apply { writeText("old") }
         val snapshot = FullGameOutput(file, "")
@@ -126,6 +144,42 @@ class FylogTest {
         rule.onNodeWithText("改传 latest.log").assertDoesNotExist()
         rule.onNodeWithText("导出错误报告").assertDoesNotExist()
         assertEquals(1, uploads)
+    }
+
+    @Test fun splitArgumentsAndLongPathsStayOutOfUpload() = runBlocking {
+        val file = temp.newFile()
+        file.writeText("x".repeat(32760) + "\n--accessToken\nsecret-value\nCookie: abc=123; foo=456\n" +
+            "[12:34:56] [main/ERROR]: java.lang.Exception\n\tat example.Game.tick(Game.java:7)\n")
+        Fylog.upload(GameErrorReport("", "", FullGameOutput(file, "")),
+            mock(200, """{"success":true,"id":"k7m2x9p","url":"$url"}"""))
+        val buffer = okio.Buffer()
+        request!!.body!!.writeTo(buffer)
+        val body = java.util.zip.GZIPInputStream(buffer.inputStream()).bufferedReader().use { it.readText() }
+        assertFalse(body.contains("secret-value"))
+        assertFalse(body.contains("foo=456"))
+        assertFalse(body.contains("x".repeat(4096)))
+        assertTrue(body.contains("Game.tick"))
+    }
+
+    @Test fun summaryRequiresExplicitTapAfterRejection() {
+        val sent = mutableListOf<GameErrorReport>()
+        rule.setContent {
+            PclTheme {
+                PclGameErrorDialog(report, false, {}, {}, {}, {}, upload = {
+                    sent.add(it)
+                    if (sent.size == 1) throw Fylog.Rejected("无法安全处理这份日志")
+                    url
+                })
+            }
+        }
+        rule.onNodeWithText("分享链接").performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("上传摘要").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, sent.size)
+        rule.onNodeWithText("上传摘要").performClick()
+        rule.onNodeWithText("复制链接").assertExists()
+        assertEquals(2, sent.size)
+        assertNull(sent.last().fullOutput)
+        assertFalse(sent.last().output.contains("demo-key"))
     }
 
     @Test fun shareOnlyOnClickAndReuseLink() {

@@ -7,6 +7,10 @@ package dev.zpcl.nextlab
 
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
@@ -41,8 +45,8 @@ internal val versionEntries by lazy {
 internal val versionLabels = listOf("概览", "设置", "存档", "截图", "Mod 管理", "资源包", "光影包", "投影原理图", "服务器", "导出")
 
 @Composable
-internal fun PclVersionLeft(selected: Int, rust: Boolean, onSelect: (Int) -> Unit) =
-    PclSectionLeft(entries = if (rust) versionEntries.take(4) else versionEntries, selected = selected, groupIndex = 2, groupTitle = "游戏资源", onSelect = onSelect)
+internal fun PclVersionLeft(selected: Int, onSelect: (Int) -> Unit) =
+    PclSectionLeft(entries = versionEntries, selected = selected, groupIndex = 2, groupTitle = "游戏资源", onSelect = onSelect)
 
 @Composable
 internal fun PclVersionContent(index: Int, state: DeskState, actions: DeskActions, modifier: Modifier) {
@@ -58,11 +62,12 @@ internal fun PclVersionContent(index: Int, state: DeskState, actions: DeskAction
                 RustVersionSetup(modifier) {
                     PclCard(title = "服务器", modifier = Modifier.fillMaxWidth(), contentPadding = OVERALL_PADDING) {
                         LoginFields(options, write, actions, rust = true)
+                        AutoServerField(profile.version, options, write)
                     }
                 }
                 return
             }
-            !in 0..3 -> return VersionOverview(profile, state, actions, modifier)
+            9 -> return RustResourceExport(actions, modifier)
         }
     }
     if (index == 1 && PclModifyTarget.id == profile.id) {
@@ -125,19 +130,20 @@ private fun VersionOverview(profile: UiProfile, state: DeskState, actions: DeskA
                     info.loader, info.loaderVersion ?: "已安装")
             }
         }
+        InstancePluginCard(PluginSlot.OVERVIEW, profile, state, actions)
         PclCard(title = "个性化", modifier = Modifier.fillMaxWidth(), contentPadding = OVERALL_PADDING) {
             SettingRow("图标") {
                 PclDownloadComboBox(o.icon, VersionIcon.entries.toList(), { it.label }, Modifier.fillMaxWidth()) { update(o.copy(icon = it)) }
             }
-            if (!rust) Spacer(Modifier.height(9.dp))
-            if (!rust) SettingRow("分类") {
+            Spacer(Modifier.height(9.dp))
+            SettingRow("分类") {
                 PclDownloadComboBox(o.category, VersionCategory.entries.toList(), { it.label }, Modifier.fillMaxWidth()) { update(o.copy(category = it)) }
             }
             Spacer(Modifier.height(15.dp))
             ButtonFlow {
                 OverallButton("修改实例名") { actions.renameProfile(profile.id) }
                 OverallButton("修改实例描述") { actions.describeProfile(profile.id) }
-                if (!rust) OverallButton(if (o.favorite) "从收藏夹中移除" else "加入收藏夹") { update(o.copy(favorite = !o.favorite)) }
+                OverallButton(if (o.favorite) "从收藏夹中移除" else "加入收藏夹") { update(o.copy(favorite = !o.favorite)) }
             }
         }
         PclCard(title = "快捷方式", modifier = Modifier.fillMaxWidth(), contentPadding = OVERALL_PADDING) {
@@ -158,7 +164,7 @@ private fun VersionOverview(profile: UiProfile, state: DeskState, actions: DeskA
                 if (!rust) OverallButton("导出启动脚本") { actions.notice("导出启动脚本", "Android 上的游戏由启动器进程内的 JVM 运行，没有可单独执行的启动脚本。") }
                 OverallButton("测试游戏", enabled = info.installed) { actions.testGame(profile.id) }
                 OverallButton("补全文件") { actions.repairVersion(profile.id) }
-                if (!rust) OverallButton("重置") { actions.resetVersion(profile.id) }
+                OverallButton(if (rust) "重置版本偏好" else "重置") { actions.resetVersion(profile.id) }
                 OverallButton(if (rust) "移出列表" else "删除实例", danger = true) { actions.deleteProfile(profile.id) }
                 if (!rust) OverallButton("修补核心") { actions.repairVersion(profile.id) }
             }
@@ -226,8 +232,7 @@ private fun VersionSetup(profile: UiProfile, state: DeskState, actions: DeskActi
             ram = withContext(Dispatchers.Default) { runCatching { LaunchSettings.ram(context) }.getOrDefault(ram) }
         }
     }
-    var serverError by remember { mutableStateOf<String?>(null) }
-    var serverText by remember(profile.version) { mutableStateOf(o.autoServer) }
+
     PclPageScroll(modifier) {
         // 整张卡片就是一个按钮：点击仍由列表项自己处理（铺满卡片、零内边距），
         // 卡片读同一个按压状态整体缩放，列表项自己不再缩——否则只有里面那行缩小，白色卡片纹丝不动。
@@ -297,15 +302,7 @@ private fun VersionSetup(profile: UiProfile, state: DeskState, actions: DeskActi
         }
         PclCard(title = "服务器", modifier = Modifier.fillMaxWidth(), contentPadding = OVERALL_PADDING) {
             LoginFields(o, write, actions, rust = false)
-            Spacer(Modifier.height(9.dp))
-            SetupRow("自动进入服务器") {
-                PclInlineField(serverText, "例如 mc.example.com:25565，留空则直接进主界面", Modifier.fillMaxWidth()) {
-                    serverText = it.take(260)
-                    if (VersionOptions.validServer(serverText)) { serverError = null; write(o.copy(autoServer = serverText.trim())) }
-                    else serverError = "地址格式不对：只能是域名或 IP，可带 :端口。"
-                }
-            }
-            serverError?.let { PclText(it, color = p.redDark, fontSize = 12) }
+            AutoServerField(profile.version, o, write)
 
         }
         PclCard(title = "高级启动选项", modifier = Modifier.fillMaxWidth(), collapsible = true, initiallyCollapsed = true,
@@ -406,12 +403,59 @@ internal fun folderSpec(folder: String): FolderSpec = when (folder) {
     else -> FolderSpec(folder, "还没有投影原理图", "投影原理图一般由 Litematica、WorldEdit 等 Mod 保存到 schematics 文件夹。", null, null, "从文件导入")
 }
 
+@Composable
+private fun ModAction(text: String, logo: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
+    val tint = if (enabled) pclPalette.color2 else pclPalette.gray4
+    Row(Modifier.heightIn(min = 35.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PclFittedIcon(logo, tint, 13f)
+        PclText(text, color = tint)
+    }
+}
+
+private val saveDateFormat = java.time.format.DateTimeFormatter.ofPattern("yyyy/M/d HH:mm", java.util.Locale.ROOT)
+
+private fun saveDescription(world: File): String {
+    val modified = File(world, "level.dat").lastModified().takeIf { it > 0 } ?: world.lastModified()
+    if (modified <= 0) return "存档"
+    val date = java.time.Instant.ofEpochMilli(modified).atZone(java.time.ZoneId.systemDefault())
+    return "最后修改时间：" + saveDateFormat.format(date)
+}
+
+@Composable
+private fun SaveCover(world: File, refresh: Int) {
+    val cover by produceState<ImageBitmap?>(null, world, refresh) {
+        value = CatalogThumbnails.world(world)
+    }
+    val image = cover
+    if (image != null) {
+        Image(image, "存档封面：${world.name}", Modifier.size(30.dp),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop, filterQuality = FilterQuality.Low)
+    } else {
+        Image(ImageBitmap.imageResource(R.drawable.pcl_block_grass), null,
+            Modifier.size(30.dp), filterQuality = FilterQuality.None)
+    }
+}
+
+private data class FolderEntry(
+    val file: File, val size: Long, val mod: RustInstanceFiles.Mod? = null, val saveInfo: String? = null,
+    val packActive: Boolean? = null
+) {
+    val isMod get() = mod != null || (size >= 0 && file.name.removeSuffix(".disabled").endsWith(".jar", true))
+    val active get() = packActive ?: mod?.enabled ?: !file.name.endsWith(".disabled")
+    fun remove(home: File) {
+        check(file.deleteRecursively()) { "无法删除「${file.name}」" }
+        if (mod != null && !mod.native && mod.enabled) RustInstanceFiles.enable(home, mod.id, false)
+    }
+}
+
 /**
  * `PclInstanceFilePage`：空目录整页换成居中的空状态卡；有文件时为 搜索框 → 管理按钮卡 → 列表卡。
  */
 @Composable
 private fun VersionFolder(profile: UiProfile, state: DeskState, actions: DeskActions, modifier: Modifier, folder: String, title: String) {
-    if (folder == "mods" && !state.info(profile).moddable) {
+    if (folder == "mods" && profile.version != RustGame.VERSION && !state.info(profile).moddable) {
         Box(modifier.fillMaxSize().padding(40.dp), contentAlignment = Alignment.Center) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 PclEmptyState(
@@ -431,11 +475,21 @@ private fun VersionFolder(profile: UiProfile, state: DeskState, actions: DeskAct
     val p = pclPalette
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val spec = remember(folder) { folderSpec(folder) }
+    val rust = profile.version == RustGame.VERSION
+    val rustMods = rust && folder == "mods"
+    val packPage = folder == "resourcepacks"
+    val gameVersion = state.info(profile).gameVersion ?: profile.version
+    val spec = remember(folder, rust) {
+        val normal = folderSpec(folder)
+        if (rust && folder == "schematics") normal.copy(emptyContent = "可导入和管理原理图，在游戏内使用需要兼容的 Rust 模组。")
+        else if (rustMods) normal.copy(emptyContent = "可下载或导入 Rust 内容模组（.smod）和原生源码包（.hnmod）。")
+        else normal
+    }
     var refresh by remember { mutableIntStateOf(0) }
     var keyword by remember(folder) { mutableStateOf("") }
-    val dir = remember(profile.version, state.versionToken, folder) { File(versionGameDir(context, state, profile), folder) }
-    if (folder == "shaderpacks") {
+    val home = remember(profile.version, state.versionToken, folder) { versionGameDir(context, state, profile) }
+    val dir = File(home, if (rustMods) "sunrise-mods" else folder)
+    if (!rust && folder == "shaderpacks") {
         val info = state.info(profile)
         val ready by produceState<Boolean?>(null, dir, info, state.versionToken, refresh) {
             value = null
@@ -468,25 +522,70 @@ private fun VersionFolder(profile: UiProfile, state: DeskState, actions: DeskAct
             return
         }
     }
-    var files by remember(dir) { mutableStateOf<List<Pair<File, Long>>?>(null) }
-    LaunchedEffect(dir, refresh) {
-        files = withContext(Dispatchers.IO) {
-            dir.listFiles().orEmpty().filterNot { it.name.startsWith(".") || it.name.endsWith(".part") }
-                .sortedByDescending { it.lastModified() }.take(500)
-                .map { it to if (it.isDirectory) -1L else it.length() }
+    var files by remember(dir) { mutableStateOf<List<FolderEntry>?>(null) }
+    var busy by remember(dir) { mutableStateOf(false) }
+    var covers by remember(dir) { mutableStateOf<Map<String, CatalogProject>>(emptyMap()) }
+    if (rustMods && !files.isNullOrEmpty()) LaunchedEffect(dir, files?.map { it.mod?.id }) {
+        try { covers = RustResources.installedProjects() }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { /* Local management remains available offline. */ }
+    }
+    val downloads = if (rustMods || packPage) FileDownloads.activeCount else 0
+    LaunchedEffect(dir, refresh, downloads) {
+        try {
+            files = withContext(Dispatchers.IO) {
+                val packs = if (packPage) ResourcePackSettings.enabled(home) else emptySet<String>()
+                fun entry(f: File, mod: RustInstanceFiles.Mod? = null): FolderEntry {
+                    val directory = f.isDirectory
+                    return FolderEntry(f, if (directory) -1L else f.length(), mod,
+                        saveInfo = if (folder == "saves" && directory) saveDescription(f) else null,
+                        packActive = if (packPage && (directory || f.extension.equals("zip", true))) f.name in packs else null)
+                }
+                if (rustMods) RustInstanceFiles.mods(home).map { entry(it.file, it) }
+                else dir.listFiles().orEmpty().filterNot {
+                    it.name.startsWith(".") || it.name.endsWith(".part") ||
+                        (packPage && java.nio.file.Files.isSymbolicLink(it.toPath()))
+                }
+                    .sortedByDescending { it.lastModified() }.take(500).map { entry(it) }
+            }
+        } catch (e: java.io.IOException) {
+            if (files == null) files = emptyList()
+            actions.notice("读取失败", e.message.orEmpty())
         }
     }
-    val openFolder = { actions.notice("$title 文件夹", "${dir.path}\n\n应用私有目录，其他文件管理器通常无法直接打开；可用「${spec.importText ?: "导入"}」把文件放进来。") }
-    val download = spec.downloadIndex?.let { index -> { PclPendingSection.openDownload(index); actions.navigate(Tab.DOWNLOAD) } }
+    fun edit(block: () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try { withContext(Dispatchers.IO) { block() } }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { actions.notice("操作失败", e.message.orEmpty()) }
+            finally { busy = false; refresh++ }
+        }
+    }
+    val paths = if (rustMods) "内容模组  $dir\n原生源码  ${File(home, "sunrise-native-mods")}" else dir.path
+    val openFolder = { actions.notice("$title 文件夹", "$paths\n\n应用私有目录，其他文件管理器通常无法直接打开；可用「${spec.importText ?: "导入"}」把文件放进来。") }
+    val download = spec.downloadIndex?.let { index -> { PclPendingSection.openDownload(index, rust && (folder == "shaderpacks" || folder == "mods")); actions.navigate(Tab.DOWNLOAD) } }
     val importer = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        if (busy) return@rememberLauncherForActivityResult
+        busy = true
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { if (folder == "saves") ResourceImport.importWorld(context, uri, dir) else ResourceImport.importFile(context, uri, folder, dir) }
-            }
-            result.onSuccess { PclToastHost.push("已导入「$it」", PclToastTheme.Green); refresh++ }
-                .onFailure { actions.notice("导入失败", it.message ?: "未知错误") }
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    when {
+                        rustMods -> context.contentResolver.openInputStream(uri)?.use { RustInstanceFiles.importMod(home, it) }
+                            ?: error("无法读取模组文件")
+                        folder == "saves" -> ResourceImport.importWorld(context, uri, dir)
+                        else -> ResourceImport.importFile(context, uri, folder, dir)
+                    }
+                }
+                PclToastHost.push("已导入「$name」", PclToastTheme.Green)
+                refresh++
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { actions.notice("导入失败", e.message ?: "未知错误") }
+            finally { busy = false }
         }
     }
     val doImport: (() -> Unit)? = spec.importText?.let { { importer.launch(arrayOf("*/*")) } }
@@ -497,7 +596,7 @@ private fun VersionFolder(profile: UiProfile, state: DeskState, actions: DeskAct
     }
     // 投影原理图：没装投影 Mod 时这个文件夹不会自己出现东西，空状态改成去下载 Mod。
     var projectionMod by remember(dir) { mutableStateOf<Boolean?>(null) }
-    if (folder == "schematics") LaunchedEffect(dir) {
+    if (!rust && folder == "schematics") LaunchedEffect(dir) {
         projectionMod = withContext(Dispatchers.IO) { hasProjectionMod(File(dir.parentFile, "mods")) }
     }
     if (list.isEmpty() && folder == "schematics" && projectionMod == false) {
@@ -514,36 +613,157 @@ private fun VersionFolder(profile: UiProfile, state: DeskState, actions: DeskAct
                 if (spec.importText != null && doImport != null) add(spec.importText to doImport)
                 if (download != null) add("打开文件夹" to openFolder)
             }
-            PclEmptyState(spec.emptyTitle, spec.emptyContent, spec.downloadText?.takeIf { download != null } ?: "打开文件夹", secondary) {
-                if (download != null) download() else openFolder()
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                PclEmptyState(spec.emptyTitle, spec.emptyContent, spec.downloadText?.takeIf { download != null } ?: "打开文件夹", secondary) {
+                    if (download != null) download() else openFolder()
+                }
+                if (folder == "saves" || folder == "mods") FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PluginActions(PluginScene(if (folder == "mods") PluginSlot.MODS else PluginSlot.SAVES, profile, home), actions, busy)
+                }
             }
         }
         return
     }
-    val visible = if (keyword.isBlank()) list else list.filter { it.first.name.contains(keyword.trim(), ignoreCase = true) }
-    PclPageScroll(modifier) {
-        PclClassicSearch(keyword, "搜索$title", onChange = { keyword = it })
-        PclCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(15.dp, 15.dp, 15.dp, 15.dp)) {
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PclButton("打开文件夹", Modifier.widthIn(min = 110.dp), colorState = PclColorState.Highlight, height = 35.dp, onClick = openFolder)
-                if (spec.importText != null && doImport != null) PclButton(spec.importText, Modifier.widthIn(min = 110.dp), height = 35.dp, onClick = doImport)
-                PclButton("刷新", Modifier.widthIn(min = 110.dp), height = 35.dp) { refresh++ }
-                if (download != null && spec.downloadText != null) PclButton(spec.downloadText, Modifier.widthIn(min = 110.dp), height = 35.dp, onClick = download)
+    val matches = if (keyword.isBlank()) list else list.filter { it.file.name.contains(keyword.trim(), ignoreCase = true) || covers[it.mod?.id]?.title?.contains(keyword.trim(), true) == true }
+    val modPage = folder == "mods"
+    var filter by remember(dir) { mutableStateOf<Boolean?>(null) }
+    val managed = modPage || packPage
+    val itemType = if (packPage) "资源包" else "模组"
+    val manageable = matches.filter { if (packPage) it.packActive != null else it.isMod }
+    val visible = if (filter == null) matches else manageable.filter { it.active == filter }
+    var selected by remember(dir, keyword, filter) { mutableStateOf(emptySet<File>()) }
+    val selectable = if (managed) manageable.filter { filter == null || it.active == filter } else emptyList()
+    val chosen = selectable.filter { it.file in selected }
+    val selecting = chosen.isNotEmpty()
+    fun select(file: File) {
+        if (!busy) selected = if (file in selected) selected - file else selected + file
+    }
+    fun batch(active: Boolean?) {
+        val targets = chosen.filter { active == null || it.active != active }
+        edit {
+            if (packPage) {
+                ResourcePackSettings.update(home, targets.map { it.file }, active == true, gameVersion)
+                if (active != null) return@edit
             }
+            val errors = mutableListOf<String>()
+            for (entry in targets) {
+                try {
+                    if (active == null) entry.remove(home)
+                    else RustInstanceFiles.setActive(home, entry.file, entry.mod, active)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { errors += entry.file.name + "  " + e.message.orEmpty() }
+            }
+            if (errors.isNotEmpty()) error("有 ${errors.size} 个${itemType}操作失败\n" + errors.take(5).joinToString("\n"))
         }
-        PclCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 15.dp, top = 13.dp, end = 18.dp, bottom = 22.dp)) {
-            PclText(if (keyword.isBlank()) "共 ${visible.size} 个" else "搜索结果 ${visible.size} 个", color = p.gray2, fontSize = 12)
-            Spacer(Modifier.height(7.dp))
-            if (visible.isEmpty()) PclText("没有符合当前搜索条件的条目。", Modifier.padding(vertical = 6.dp), color = p.gray2)
-            else visible.forEach { (f, size) -> key(f.name) {
-                PclListItem(title = f.name, info = if (size < 0) "文件夹" else Formatter.formatShortFileSize(context, size), height = 44.dp,
-                    buttons = listOf(PclListItemButton(PclIcons.delete, "删除 ${f.name}") {
-                        actions.confirm("删除「${f.name}」？", "确定要删除「${f.name}」吗？此操作不可恢复。", "删除") {
-                            scope.launch { withContext(Dispatchers.IO) { f.deleteRecursively() }; refresh++ }
+        selected = emptySet()
+    }
+    androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
+    Box(modifier.fillMaxSize()) {
+        PclPageScroll(Modifier.fillMaxSize()) {
+            PclClassicSearch(keyword, if (modPage) "搜索 Mod 名称或文件名" else "搜索$title", onChange = { keyword = it })
+            PclCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(15.dp)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PclButton("打开文件夹", Modifier.widthIn(min = 110.dp), colorState = PclColorState.Highlight, height = 35.dp, onClick = openFolder)
+                    if (spec.importText != null && doImport != null) PclButton(spec.importText, Modifier.widthIn(min = 110.dp), height = 35.dp, onClick = doImport)
+                    if (!managed) PclButton("刷新", Modifier.widthIn(min = 110.dp), height = 35.dp) { refresh++ }
+                    if (download != null && spec.downloadText != null) PclButton(spec.downloadText, Modifier.widthIn(min = 110.dp), height = 35.dp, onClick = download)
+                    if (folder == "saves") SavePluginActions(profile, home, actions, busy)
+                    if (modPage) PluginActions(PluginScene(PluginSlot.MODS, profile, home), actions, busy)
+                    if (managed) PclButton("全选", Modifier.widthIn(min = 110.dp), height = 35.dp,
+                        enabled = !busy && chosen.size < selectable.size) {
+                        selected = selectable.map { it.file }.toSet()
+                    }
+                }
+            }
+            PclCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 15.dp, top = 13.dp, end = 18.dp, bottom = 22.dp)) {
+                if (managed) {
+                    val enabledCount = manageable.count { it.active }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val all = if (keyword.isBlank()) "全部" else "搜索结果"
+                            PclPillButton("$all (${matches.size})", filter == null, highlight = true, textEnd = 10.dp) { filter = null }
+                            PclPillButton("已启用 ($enabledCount)", filter == true, highlight = true, textEnd = 10.dp) { filter = true }
+                            PclPillButton("已禁用 (${manageable.size - enabledCount})", filter == false, highlight = true, textEnd = 10.dp) { filter = false }
                         }
-                    }))
-            } }
+                        PclIconButton(PclIcons.refresh, "刷新", enabled = !busy, size = 28.dp) { refresh++ }
+                    }
+                } else if (folder == "saves" && keyword.isBlank()) {
+                    PclText("存档列表 (${visible.size})", color = p.color2, bold = true)
+                } else PclText(if (keyword.isBlank()) "共 ${visible.size} 个" else "搜索结果 ${visible.size} 个", color = p.gray2, fontSize = 12)
+                Spacer(Modifier.height(7.dp))
+                if (visible.isEmpty()) PclText("没有符合当前搜索条件的条目。", Modifier.padding(vertical = 6.dp), color = p.gray2)
+                else visible.forEach { entry -> key(entry.file) {
+                    val (f, size, mod) = entry
+                    val details = if (size < 0) "文件夹" else Formatter.formatShortFileSize(context, size)
+                    val remove: () -> Unit = {
+                        actions.confirm("删除「${f.name}」？", "确定要删除「${f.name}」吗？此操作不可恢复。", "删除") {
+                            edit {
+                                if (entry.packActive != null) ResourcePackSettings.update(home, listOf(f), false, gameVersion)
+                                entry.remove(home)
+                            }
+                        }
+                    }
+                    val filename = f.name.removeSuffix(".disabled")
+                    if ((modPage && entry.isMod) || entry.packActive != null) {
+                        val active = entry.active
+                        val project = covers[mod?.id]
+                        val status = if (mod?.native == true) {
+                            if (active) "源码包可用 · 需编译" else "源码包已禁用 · 需编译"
+                        } else if (active) "已启用" else "已禁用"
+                        val toggle: () -> Unit = {
+                            edit {
+                                if (packPage) ResourcePackSettings.update(home, listOf(f), !active, gameVersion)
+                                else RustInstanceFiles.setActive(home, f, mod, !active)
+                            }
+                        }
+                        val subtitle = if (project != null) "$filename · $status · $details" else "$status · $details"
+                        PclListItem(title = project?.title ?: filename, info = subtitle,
+                            height = 44.dp, enabled = !busy, radio = true, checked = f in selected,
+                            strikeTitle = !active && modPage, actionSize = 31.dp,
+                            onClick = { select(f) }, onLongClick = { if (f !in selected) select(f) },
+                            logoContent = {
+                                if (packPage) key(refresh, downloads) {
+                                    PclResourceIcon(null, PclIcons.dlResourcePack, null, archive = f, side = 34.dp)
+                                } else PclResourceIcon(project?.iconUrl, PclIcons.instanceMod, project,
+                                    archive = f.takeIf { size >= 0 }, side = 34.dp)
+                            },
+                            buttons = if (selecting) emptyList() else listOf(
+                                PclListItemButton(if (active) PclIcons.modDisable else PclIcons.modEnable,
+                                    (if (active) "禁用 " else "启用 ") + filename, toggle),
+                                PclListItemButton(PclIcons.delete, "删除 $filename", remove)
+                            ))
+                    } else if (entry.saveInfo != null) {
+                        val enter = { actions.launchWorld(profile.id, f.name) }
+                        PclListItem(title = f.name, info = entry.saveInfo, height = 44.dp, enabled = !busy,
+                            logoContent = { SaveCover(f, refresh) }, onClick = enter, actionSize = 34.dp,
+                            buttons = listOf(
+                                PclListItemButton(PclIcons.delete, "删除 ${f.name}", remove),
+                                PclListItemButton(PclIcons.navHome, "快捷进入 ${f.name}", enter)
+                            ))
+                    } else {
+                        PclListItem(title = f.name, info = details, height = 44.dp, enabled = !busy,
+                            buttons = if (selecting) emptyList() else listOf(PclListItemButton(PclIcons.delete, "删除 ${f.name}", remove)))
+                    }
+                } }
+            }
+            if (selecting) Spacer(Modifier.height(82.dp))
+        }
+        if (selecting) PclCard(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
+        ) {
+            PclText("已选 ${chosen.size} / ${selectable.size}", Modifier.align(Alignment.CenterHorizontally).padding(vertical = 3.dp), color = p.color2)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                ModAction("启用", logo = PclIcons.modEnable, enabled = chosen.any { !it.active }) { batch(true) }
+                ModAction("禁用", logo = PclIcons.modDisable, enabled = chosen.any { it.active }) { batch(false) }
+                ModAction("删除", logo = PclIcons.delete) {
+                    val names = chosen.joinToString("\n", limit = 6, truncated = "…") { it.file.name }
+                    actions.confirm("删除选中的 ${chosen.size} 个${itemType}？", "此操作不可恢复。\n\n$names", "删除") { batch(null) }
+                }
+                ModAction("取消选择", logo = PclIcons.close) { selected = emptySet() }
+            }
         }
     }
 }
@@ -599,4 +819,19 @@ private fun LoginFields(o: VersionOptions, write: (VersionOptions) -> Unit, acti
         PclText("请填写 HTTPS 认证地址。Rust 版将使用皮肤站角色和皮肤，联机时请加入使用同一认证服务的服务器。",
             Modifier.padding(top = 8.dp), color = p.gray2, fontSize = 12)
     }
+}
+
+@Composable
+private fun AutoServerField(version: String, options: VersionOptions, write: (VersionOptions) -> Unit) {
+    var serverError by remember { mutableStateOf<String?>(null) }
+    var serverText by remember(version) { mutableStateOf(options.autoServer) }
+    Spacer(Modifier.height(9.dp))
+    SetupRow("自动进入服务器") {
+        PclInlineField(serverText, "例如 mc.example.com:25565，留空则直接进主界面", Modifier.fillMaxWidth()) {
+            serverText = it.take(260)
+            if (VersionOptions.validServer(serverText)) { serverError = null; write(options.copy(autoServer = serverText.trim())) }
+            else serverError = "地址格式不对：只能是域名或 IP，可带 :端口。"
+        }
+    }
+    serverError?.let { PclText(it, color = pclPalette.redDark, fontSize = 12) }
 }

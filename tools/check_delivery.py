@@ -117,7 +117,7 @@ def inspect(apk, aapt):
                 raise ValueError('Changed guest library: '+lib)
             guest[lib] = min(elf_details(data)[0])
         jar = z.read('assets/lwjgl3/lwjgl-glfw-classes.jar')
-        if len(jar) != lock['jar']['size'] or hashlib.sha256(jar).hexdigest() != lock['jar']['sha256']:
+        if len(jar) != lock['alignedJar']['size'] or hashlib.sha256(jar).hexdigest() != lock['alignedJar']['sha256']:
             raise ValueError('Changed Pojav LWJGL classes')
         renderers = json.loads((Path(__file__).resolve().parent.parent / 'native/renderers/renderers.lock.json').read_text(encoding='utf-8'))['renderers']
         renderer_align = {}

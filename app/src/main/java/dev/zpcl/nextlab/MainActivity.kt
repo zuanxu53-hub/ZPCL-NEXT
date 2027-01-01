@@ -105,10 +105,10 @@ class MainActivity : ComponentActivity() {
     private var pendingProfileContext: PendingThirdPartyLaunch? = null
     private val microsoftLogin = mutableStateOf<MicrosoftLoginStep?>(null)
     private val microsoftDeviceCode = mutableStateOf<String?>(null)
-    /** 正在轮询时的取消标志；登录在独立线程上跑，靠它通知退出。 */
-    @Volatile private var microsoftCancelled = false
-    /** 浏览器授权地址：用户可能点「取消」后想再开一次。 */
-    @Volatile private var microsoftVerificationUrl: String? = null
+    // 取消或重新登录后，丢弃上一轮授权的异步回调。
+    @Volatile private var microsoftAttempt = 0L
+    private var microsoftVerificationUrl: String? = null
+    private var deviceCodeCopied = false
 
     private val actions = object : DeskActions {
         override fun navigate(tab: Tab) { this@MainActivity.tab = tab; redraw() }
@@ -234,9 +234,8 @@ class MainActivity : ComponentActivity() {
         }
         override fun copyDeviceCode() {
             val code = microsoftDeviceCode.value ?: return
-            getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText("设备代码", code))
-            PclToastHost.push("已复制设备代码：$code", PclToastTheme.Green)
+            val message = if (copyLoginCode(code)) "已复制设备代码" else "复制失败，请手动输入代码"
+            Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
         }
         override fun addServer() { serverForm() }
         override fun copyServer(address: String) {
@@ -256,7 +255,8 @@ class MainActivity : ComponentActivity() {
         override fun resetVersion(id: String) {
             val p = book.profiles.find { it.id == id } ?: return
             PclMsgBox.Builder(this@MainActivity).setTitle("重置「${p.name}」的版本设置？")
-                .setMessage("版本独立设置（启动选项、Java、服务器、参数、图标与分类）恢复为默认，内存改为跟随全局。游戏文件不受影响。")
+                .setMessage(if (p.version == RustGame.VERSION) "重置登录方式、自动进入服务器、图标、描述、收藏与分类。操控设置、游戏文件和存档保留。"
+                    else "版本独立设置（启动选项、Java、服务器、参数、图标与分类）恢复为默认，内存改为跟随全局。游戏文件不受影响。")
                 .setNegativeButton("取消", null).setPositiveButton("重置") { _, _ ->
                     VersionSettings.reset(this@MainActivity, p.version); versionToken++
                     update(book.put(p.copy(memoryMiB = 0)))
@@ -280,6 +280,17 @@ class MainActivity : ComponentActivity() {
             store.offlineNames = (listOf(clean) + store.offlineNames.filterNot { it.equals(clean, ignoreCase = true) })
             redraw()
         }
+        override fun launchWorld(id: String, folder: String) {
+            if (launchJob?.isCompleted == false) return
+            val profile = book.profiles.find { it.id == id } ?: return
+            val version = installed[profile.version]?.gameVersion ?: profile.version
+            if (profile.version != RustGame.VERSION && WorldQuickPlay.legacyVersion(version)) {
+                notice("无法快捷进入", "这个版本不支持单人存档快速启动，请在游戏的「单人游戏」里选择存档。")
+                return
+            }
+            if (id != book.activeId) update(book.select(id))
+            launchGame(world = folder)
+        }
         override fun launchToServer(address: String, id: String?) {
             if (id != null && id != book.activeId) { if (book.profiles.none { it.id == id }) return; update(book.select(id)) }
             launchGame(address)
@@ -297,8 +308,7 @@ class MainActivity : ComponentActivity() {
             fileIo.execute { GameDirs.launchLog(this@MainActivity).delete(); postIfAlive { launchLog = null; redraw() } }
         }
         override fun openUrl(url: String) {
-            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-            catch (_: ActivityNotFoundException) { notice("无法打开链接", url) }
+            OpenConfirmation.link(this@MainActivity, "启动器", url) { notice("无法打开链接", url) }
         }
         override fun notice(title: String, text: String) { this@MainActivity.notice(title, text) }
         override fun deleteServer(address: String) {
@@ -313,9 +323,24 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) window.hideSystemBars()
     }
 
+    private var launcherOpening by mutableStateOf(0)
+    private var leftByUser = false
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        leftByUser = true
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        if (leftByUser) launcherOpening++
+        leftByUser = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
+        PluginEvents.start(this)
         SystemSetup.read(this)
         PclPersonalize.load(this)
         PclMusic.onLauncherCreate(this)
@@ -354,6 +379,7 @@ class MainActivity : ComponentActivity() {
             androidx.compose.runtime.LaunchedEffect(pendingResult) {
                 val result = DownloadResults.next ?: return@LaunchedEffect
                 if (DownloadResults.consume(result)) {
+                    if (result.theme == PclToastTheme.Green) PluginEvents.emit("download.finished")
                     if (result.rustInstalled) {
                         store.rustRemoved = false
                         tab = Tab.HOME
@@ -419,6 +445,10 @@ class MainActivity : ComponentActivity() {
             BackHandler(enabled = managerOpen) { managerOpen = false }
             BackHandler(enabled = launching.value != null) { cancelLaunch() }
             PclTheme(palette = PclPersonalize.palette, uiScale = state.uiScale.factor) { Box(Modifier.fillMaxSize()) {
+                androidx.compose.runtime.key(launcherOpening) {
+                    PluginStartupDialogs()
+                    PluginEventPages()
+                }
                 Column(Modifier.fillMaxSize().background(Color(0xffeef4fa))) {
                     PclTitleBar(state.tab, { target ->
                         managerOpen = false
@@ -453,6 +483,18 @@ class MainActivity : ComponentActivity() {
                         }
                         PclToastStack()
                     }
+                }
+                val loginCode = state.microsoftDeviceCode
+                val loginUrl = microsoftVerificationUrl
+                if (state.microsoftLogin == MicrosoftLoginStep.WAIT_AUTHORIZE && loginCode != null && loginUrl != null) {
+                    MicrosoftDeviceDialog(
+                        code = loginCode,
+                        verificationUrl = loginUrl,
+                        copied = deviceCodeCopied,
+                        onOpen = { openUrlInternal(loginUrl) },
+                        onCopy = actions::copyDeviceCode,
+                        onCancel = actions::cancelMicrosoftLogin,
+                    )
                 }
                 // 多角色：登录返回多个角色时让用户选一个，选完继续启动。
                 pendingProfileChoice?.let { choice ->
@@ -493,6 +535,7 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { installFailure = null },
                     )
                 }
+                if (!migrateDir.value && !firstExtract.value) LauncherUpdateHost()
                 if (migrateDir.value) GameDirMigration(gameRoot.path) {
                     migrateDir.value = false; refreshInstalled()
                 } else if (firstExtract.value) FirstRunJavaExtract { tasks ->
@@ -536,6 +579,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        leftByUser = false
         SystemSetup.read(this)
         RustInstallSession.resumed(this)
         window.hideSystemBars()
@@ -896,25 +940,26 @@ class MainActivity : ComponentActivity() {
             )
             return
         }
-        microsoftCancelled = false
+        val attempt = ++microsoftAttempt
+        fun updateLogin(block: () -> Unit) {
+            postIfAlive { if (attempt == microsoftAttempt) block() }
+        }
         microsoftLogin.value = MicrosoftLoginStep.DEVICE_CODE
         redraw()
         fileIo.execute {
             try {
                 val code = MicrosoftAuth.fetchDeviceCode()
-                microsoftVerificationUrl = code.verificationUrl
-                postIfAlive {
+                if (attempt != microsoftAttempt) return@execute
+                updateLogin {
+                    microsoftVerificationUrl = code.verificationUrl
+                    deviceCodeCopied = copyLoginCode(code.userCode)
                     microsoftDeviceCode.value = code.userCode
                     microsoftLogin.value = MicrosoftLoginStep.WAIT_AUTHORIZE
                     redraw()
-                    // 顺手复制：用户切到浏览器后直接粘贴即可（与 ZPCL 的做法一致）。
-                    getSystemService(ClipboardManager::class.java)
-                        ?.setPrimaryClip(ClipData.newPlainText("设备代码", code.userCode))
-                    PclToastHost.push("已复制设备代码 ${code.userCode}，请到浏览器窗口粘贴", PclToastTheme.Blue)
                     openUrlInternal(code.verificationUrl)
                 }
-                val token = MicrosoftAuth.pollToken(code) { microsoftCancelled }
-                postIfAlive {
+                val token = MicrosoftAuth.pollToken(code) { attempt != microsoftAttempt }
+                updateLogin {
                     // 令牌已拿到：设备码没用了，立刻从界面与内存里清掉。
                     microsoftDeviceCode.value = null
                     microsoftVerificationUrl = null
@@ -922,13 +967,14 @@ class MainActivity : ComponentActivity() {
                     redraw()
                 }
                 val account = MicrosoftAuth.authenticate(token.accessToken, token.refreshToken) { step ->
-                    postIfAlive { microsoftLogin.value = step; redraw() }
+                    updateLogin { microsoftLogin.value = step; redraw() }
                 }
-                postIfAlive { microsoftLogin.value = MicrosoftLoginStep.SAVING; redraw() }
+                if (attempt != microsoftAttempt) return@execute
+                updateLogin { microsoftLogin.value = MicrosoftLoginStep.SAVING; redraw() }
                 val saved = accounts.load().filterNot { it.uuid == account.uuid || it.id == account.id }
                 // 同一账号重复登录时替换旧记录，位置保持在最前。
                 val saveError = accounts.save((listOf(account) + saved).take(MicrosoftAccountStore.LIMIT), account.id)
-                postIfAlive {
+                updateLogin {
                     microsoftLogin.value = null
                     microsoftDeviceCode.value = null
                     // 主动登录成功 = 明确选择了正版方式，这个值会落盘，
@@ -946,44 +992,50 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (e: Throwable) {
                 if (e is InterruptedException) Thread.currentThread().interrupt()
-                val cancelled = microsoftCancelled || (e is MicrosoftLoginException &&
+                val cancelled = attempt != microsoftAttempt || (e is MicrosoftLoginException &&
                     e.reason == MicrosoftLoginException.Reason.CANCELLED)
                 val text = if (cancelled) null else MicrosoftAuth.explain(e)
-                postIfAlive {
+                updateLogin {
                     microsoftLogin.value = null
                     microsoftDeviceCode.value = null
+                    microsoftVerificationUrl = null
                     redraw()
                     when {
                         cancelled -> PclToastHost.push("已取消登录", PclToastTheme.Blue)
                         text != null -> notice("登录失败", text)
                     }
                 }
-            } finally {
-                // 不论成功、失败还是取消，设备码与授权地址都不再有用（也可能是敏感信息）。
-                microsoftVerificationUrl = null
             }
         }
     }
 
-    /** 取消：置标志让轮询循环自己退出，同时立刻收起界面上的进度。 */
+    private fun copyLoginCode(code: String): Boolean {
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return false
+        return try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("设备代码", code))
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     private fun cancelMicrosoftLoginInternal() {
         if (microsoftLogin.value == null) return
-        microsoftCancelled = true
+        microsoftAttempt++
+        microsoftVerificationUrl = null
         microsoftLogin.value = null
         microsoftDeviceCode.value = null
         redraw()
     }
 
     private fun openUrlInternal(url: String) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-        } catch (_: ActivityNotFoundException) {
+        OpenConfirmation.link(this, "微软账号登录", url) {
             notice("无法打开浏览器", "请手动打开下面的地址并输入设备代码：\n\n$url")
         }
     }
 
     /** 先校验所选账号，再补全基础文件；全部准备完成才启动游戏。 */
-    private fun launchGame(server: String? = null, pendingThirdParty: ThirdPartyAccount? = null) {
+    private fun launchGame(server: String? = null, pendingThirdParty: ThirdPartyAccount? = null, world: String? = null) {
         // [continuing] 为 true 表示这是「登录完成后接着启动」：此时外层登录协程还在跑，
         // launchJob 未完成，不能被「已在启动中」的检查挡回去。
         val continuing = pendingThirdParty != null
@@ -992,11 +1044,11 @@ class MainActivity : ComponentActivity() {
         val settings = VersionSettings.read(this, profile.version)
         val rule = settings.login
         if (profile.version == RustGame.VERSION) {
-            if (server != null) return notice("Rust 版", "暂不支持从启动器直接加入服务器，请在游戏内连接。")
+            if (server != null && !VersionOptions.validServer(server)) return notice("无法连接", "服务器地址或端口无效。")
             if (RustInstallSession.active != null) return notice("正在安装", "请等待右下角下载任务完成。")
             if (!rule.thirdParty) {
                 if (RustPlayer.useMicrosoft(rule, store.localMode) && microsoftActiveId == null) startMicrosoftLogin()
-                else startActivity(Intent(this, RustLaunchActivity::class.java))
+                else startActivity(RustLaunchActivity.intent(this, server, settings.autoServer, world))
                 return
             }
         }
@@ -1044,7 +1096,7 @@ class MainActivity : ComponentActivity() {
         launching.value = LaunchProgress(phase = LaunchPhase.ACCOUNT, detail = "初始化")
         val job = launchScope.launch(start = CoroutineStart.LAZY) {
             try {
-                runLaunchSteps(profile, thirdParty, accountId, server, displayName)
+                runLaunchSteps(profile, thirdParty, accountId, server, displayName, world)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1081,6 +1133,7 @@ class MainActivity : ComponentActivity() {
         accountId: String?,
         server: String?,
         displayName: String,
+        world: String? = null,
     ) {
         if (profile.version == RustGame.VERSION) {
             check(RustInstallSession.active == null) { "请等待 Rust 版安装完成。" }
@@ -1094,7 +1147,7 @@ class MainActivity : ComponentActivity() {
                 renewThirdParty(selected)
                 thirdPartyStore.activeId = selected.id
             }
-            startActivity(Intent(this@MainActivity, RustLaunchActivity::class.java))
+            startActivity(RustLaunchActivity.intent(this@MainActivity, server, options.autoServer, world))
             return
         }
         if (accountId != null) {
@@ -1119,12 +1172,11 @@ class MainActivity : ComponentActivity() {
         val memory = withContext(Dispatchers.IO) { LaunchSettings.memoryFor(this@MainActivity, profile.memoryMiB) }
         currentCoroutineContext().ensureActive()
         PclMusic.onGameStart(this@MainActivity)
-        startActivity(
-            if (thirdParty != null) GameActivity.thirdPartyIntent(
-                this@MainActivity, profile.version, memory, displayName, server, thirdParty.id,
-            )
-            else GameActivity.intent(this@MainActivity, profile.version, memory, displayName, server, accountId)
-        )
+        val game = if (thirdParty != null) GameActivity.thirdPartyIntent(
+            this@MainActivity, profile.version, memory, displayName, server, thirdParty.id,
+        ) else GameActivity.intent(this@MainActivity, profile.version, memory, displayName, server, accountId)
+        if (world != null) game.putExtra(WorldQuickPlay.EXTRA, world)
+        startActivity(game)
     }
 
     private fun cancelLaunch() {
@@ -1144,6 +1196,7 @@ class MainActivity : ComponentActivity() {
         val log = GameDirs.launchLog(this)
         val full = if (log.length() > GameLogFormat.LOCAL_BYTES) FullGameOutput(log, nativeOutput) else null
         val output = runCatching { GameLogFormat.preview(log) }.getOrDefault("")
+        PluginEvents.emit("game.crashed")
         val safeDetails = redactGameDiagnostics(details)
         val safeOutput = redactGameDiagnostics(listOf(output, nativeOutput).filter { it.isNotBlank() }.joinToString("\n\n"))
         val report = GameErrorReport(describeGameError(title, safeDetails, safeOutput), safeOutput, full)
@@ -1229,7 +1282,9 @@ class MainActivity : ComponentActivity() {
 
     private fun update(next: ProfileBook) {
         val newVersions = next.profiles.any { it.version !in installed }
+        val changed = next.activeId != book.activeId
         book = next; store.saveBook(next); redraw()
+        if (changed) PluginEvents.emit("version.changed")
         if (newVersions) fileIo.execute { loadInstalled() }
     }
     private fun leaveVersion(id: String) { if (editingId == id) { editingId = null; if (tab == Tab.VERSION) tab = versionBack } }

@@ -129,6 +129,7 @@ internal fun PclCatalogProjectRow(project: CatalogProject, category: CatalogCate
         description = project.summary.take(240).replace('\r', ' ').replace('\n', ' '),
         tags = project.tags,
         iconUrl = project.iconUrl,
+        rustMod = project.takeIf { category == CatalogCategory.MOD && RustResources.VERSION in it.gameVersions },
         iconFallback = when (category) {
             CatalogCategory.MOD -> PclIcons.instanceMod
             CatalogCategory.MODPACK -> PclIcons.instanceExport
@@ -139,7 +140,7 @@ internal fun PclCatalogProjectRow(project: CatalogProject, category: CatalogCate
         versionText = versionLabel,
         downloadText = downloadLabel,
         updateText = updateLabel,
-        sourceText = if (project.source == CatalogSource.CURSEFORGE_MIRROR) "CurseForge" else "Modrinth",
+        sourceText = if (RustResources.VERSION in project.gameVersions) "Sunrise" else if (project.source == CatalogSource.CURSEFORGE_MIRROR) "CurseForge" else "Modrinth",
         onClick = onClick,
     )
 }
@@ -168,6 +169,7 @@ private fun PclResourceItem(
     description: String = "",
     tags: List<String> = emptyList(),
     iconUrl: String? = null,
+    rustMod: CatalogProject?,
     iconFallback: ImageVector,
     versionText: String? = null,
     downloadText: String? = null,
@@ -217,7 +219,7 @@ private fun PclResourceItem(
             Spacer(Modifier.width(7.dp))
 
             // 图标列：宽 50，Logo 50×50 圆角 6，垂直居中。
-            PclResourceIcon(iconUrl = iconUrl, iconFallback = iconFallback)
+            PclResourceIcon(iconUrl, iconFallback, rustMod)
 
             Spacer(Modifier.width(8.dp))
 
@@ -329,13 +331,16 @@ private fun PclResourceItem(
 
 /** 50×50、圆角 6 的项目图标；没有可用图片时退回经典图标。 */
 @Composable
-private fun PclResourceIcon(iconUrl: String?, iconFallback: ImageVector) {
-    val image = remember(iconUrl) { mutableStateOf<ImageBitmap?>(null) }
-    if (iconUrl != null) {
-        LaunchedEffect(iconUrl) { image.value = CatalogThumbnails.load(iconUrl) }
+internal fun PclResourceIcon(iconUrl: String?, iconFallback: ImageVector, rustMod: CatalogProject?, archive: java.io.File? = null, side: Dp = 50.dp) {
+    val image = remember(iconUrl, rustMod, archive) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(iconUrl, rustMod, archive) {
+        if (archive != null) image.value = CatalogThumbnails.local(archive)
+        if (image.value != null) return@LaunchedEffect
+        val original = iconUrl?.let { CatalogThumbnails.load(it) }
+        image.value = original ?: rustMod?.let { RustModCovers.lookup(it) }?.let { CatalogThumbnails.load(it) }
     }
     Box(
-        modifier = Modifier.size(50.dp).clip(RoundedCornerShape(6.dp)),
+        modifier = Modifier.size(side).clip(RoundedCornerShape(6.dp)),
         contentAlignment = Alignment.Center,
     ) {
         val bitmap = image.value
@@ -398,7 +403,7 @@ private fun PclResourceInfo(
     }
 }
 
-private object CatalogThumbnails {
+internal object CatalogThumbnails {
     private const val maxResponseBytes = 256 * 1024
     private const val maxOriginalSide = 2048
     private const val maxDecodedSide = 160
@@ -410,8 +415,68 @@ private object CatalogThumbnails {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
 
+    suspend fun world(directory: java.io.File): ImageBitmap? = runInterruptible(io) {
+        val file = java.io.File(directory, "icon.png")
+        try {
+            val length = file.length()
+            if (!file.isFile || length !in 1L..2_097_152L) return@runInterruptible null
+            val bytes = ByteArray(length.toInt())
+            java.io.DataInputStream(file.inputStream()).use { it.readFully(bytes) }
+            decode(bytes, bytes.size)?.asImageBitmap()
+        } catch (_: java.io.IOException) { null }
+        catch (_: SecurityException) { null }
+    }
+
+    private fun readPackIcon(stream: java.io.InputStream, length: Long): ImageBitmap? {
+        if (length !in 1L..2_097_152L) return null
+        val bytes = ByteArray(length.toInt())
+        java.io.DataInputStream(stream).readFully(bytes)
+        return decode(bytes, bytes.size)?.asImageBitmap()
+    }
+
+    suspend fun local(file: java.io.File): ImageBitmap? = runInterruptible(io) {
+        try {
+            if (file.parentFile?.name == "resourcepacks") {
+                if (file.isDirectory) {
+                    val icon = java.io.File(file, "pack.png")
+                    if (!icon.isFile || java.nio.file.Files.isSymbolicLink(icon.toPath())) return@runInterruptible null
+                    return@runInterruptible icon.inputStream().use { stream -> readPackIcon(stream, icon.length()) }
+                }
+                return@runInterruptible java.util.zip.ZipFile(file).use { zip ->
+                    val icon = zip.getEntry("pack.png") ?: return@runInterruptible null
+                    zip.getInputStream(icon).use { stream -> readPackIcon(stream, icon.size) }
+                }
+            }
+            java.util.zip.ZipFile(file).use { zip ->
+                fun readEntry(path: String): ByteArray? {
+                    val entry = zip.getEntry(path) ?: return null
+                    if (entry.size !in 1L..maxResponseBytes.toLong()) return null
+                    val bytes = ByteArray(entry.size.toInt())
+                    java.io.DataInputStream(zip.getInputStream(entry)).use { it.readFully(bytes) }
+                    return bytes
+                }
+                val fabric = readEntry("fabric.mod.json")?.let { org.json.JSONObject(String(it, Charsets.UTF_8)).opt("icon") }
+                val logo = when (fabric) {
+                    is String -> fabric
+                    is org.json.JSONObject -> fabric.optString(fabric.keys().asSequence().minByOrNull {
+                        kotlin.math.abs((it.toIntOrNull() ?: 0).toLong() - 96)
+                    } ?: "")
+                    else -> listOf("META-INF/neoforge.mods.toml", "META-INF/mods.toml", "sunrise-mod.toml")
+                        .firstNotNullOfOrNull { readEntry(it) }?.let {
+                            Regex("""(?m)^\s*(?:logoFile|icon)\s*=\s*["']([^"']+)""").find(String(it, Charsets.UTF_8))?.groupValues?.get(1)
+                        }
+                }
+                listOfNotNull(logo, "icon.png", "logo.png", "pack.png").firstNotNullOfOrNull { path ->
+                    readEntry(path)?.let { decode(it, it.size)?.asImageBitmap() }
+                }
+            }
+        } catch (_: IOException) { null }
+        catch (_: org.json.JSONException) { null }
+        catch (_: IllegalArgumentException) { null }
+    }
+
     suspend fun load(raw: String): ImageBitmap? {
-        val uri = catalogIconUri(raw) ?: return null
+        val uri = catalogIconUri(raw) ?: RustResources.iconUri(raw) ?: return null
         return runInterruptible(io) {
             val key = uri.toASCIIString()
             val bitmap = cache.get(key)

@@ -45,6 +45,50 @@ class HardwareInputTest {
         arrayOf(MotionEvent.PointerCoords().apply { x = 12f; y = -7f; setAxisValue(MotionEvent.AXIS_VSCROLL,1f) }),
         0,bits,1f,1f,2,0,InputDevice.SOURCE_MOUSE,0)
 
+    private fun sample(x: Float, y: Float, rx: Float = 0f, ry: Float = 0f) =
+        MotionEvent.PointerCoords().also {
+            it.x = x; it.y = y
+            it.setAxisValue(MotionEvent.AXIS_RELATIVE_X, rx)
+            it.setAxisValue(MotionEvent.AXIS_RELATIVE_Y, ry)
+        }
+
+    private fun movement(coords: MotionEvent.PointerCoords) = MotionEvent.obtain(0, 1,
+        MotionEvent.ACTION_MOVE, 1, arrayOf(MotionEvent.PointerProperties().apply {
+            id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE
+        }), arrayOf(coords), 0, 0, 1f, 1f, 2, 0, InputDevice.SOURCE_MOUSE, 0)
+
+    private fun mouseView() = GameTouchControls(ApplicationProvider.getApplicationContext()).also {
+        it.input = input
+        it.setup = ControlSetup(physicalMouse = true, captureSensitivity = 50)
+        it.layout(0, 0, 1920, 800)
+    }
+
+    @Test fun capturedMouseUsesOneGainForAllDirectionsAndKeepsZeroAxis() {
+        val view = mouseView()
+        for ((x,y) in listOf(0.5f to 0f, -0.5f to 0f, 0f to 0.5f, 0f to -0.5f)) {
+            view.capturedMouse(movement(sample(960f, 400f, x, y)))
+        }
+        assertEquals(listOf("motion 0.25 0.0", "motion -0.25 0.0", "motion 0.0 0.25", "motion 0.0 -0.25"), events)
+    }
+
+    @Test fun historicalMouseDeltasAccumulateOnceAcrossBothAxes() {
+        val view = mouseView()
+        val batch = movement(sample(960f, 400f, 3f, 0f))
+        batch.addBatch(2L, arrayOf(sample(960f, 400f, 0f, -3f)), 0)
+        view.capturedMouse(batch)
+        view.capturedMouse(movement(sample(-3f, 3f)))
+        assertEquals(listOf("motion 1.5 -1.5", "motion -1.5 1.5"), events)
+    }
+
+    @Test fun delayedCaptureUsesAbsoluteDifferencesAndResetsAfterFocusLoss() {
+        val view = mouseView()
+        for (x in listOf(100f, 105f, 100f)) view.onGenericMotionEvent(movement(sample(x, 20f)))
+        view.captureAllowed = false
+        view.captureAllowed = true
+        view.onGenericMotionEvent(movement(sample(800f, 400f)))
+        assertEquals(listOf("motion 2.5 0.0", "motion -2.5 0.0"), events)
+    }
+
     @Test fun hiddenControlsStillRouteMouseAndCustomPointer() {
         val view = GameTouchControls(ApplicationProvider.getApplicationContext())
         view.input = input

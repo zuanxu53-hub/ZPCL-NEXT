@@ -102,7 +102,7 @@ internal fun SetupControlPage() {
     fun update(f: (ControlSetup) -> ControlSetup) { s = f(s); ControlSetup.write(context, s) }
     val gyroReady = remember { GameGyro.available(context) }
 
-    PclHint("以下设置作用于 26.3 起的版本（屏幕控件版本），下次进入游戏或从后台回到游戏时生效。", theme = PclHintTheme.Blue)
+    PclHint("快捷栏支持 Java 版和 Rust 版的 ZPCL 键位。游戏内可在悬浮菜单中即时调整。", theme = PclHintTheme.Blue)
 
     // ---- 实体鼠标
     ControlCard("实体鼠标") {
@@ -154,6 +154,11 @@ internal fun SetupControlPage() {
         ExtraCombo("长按触发的操作类型", GestureAction.entries.toList(), s.gestureLongPress, { it.label }) { v -> update { it.copy(gestureLongPress = v) } }
         ExtraSummary("选择在长按屏幕时应触发的鼠标按键操作。")
         ExtraSlider("手势长按触发的延迟", s.gestureLongPressDelay, 100..1000, " ms") { v -> update { it.copy(gestureLongPressDelay = v) } }
+    }
+
+    ControlCard("快捷栏") {
+        HotbarFields(s.hotbar) { next -> update { it.copy(hotbar = next) } }
+        PclText("自动定位跟随游戏界面比例。若触摸位置有偏差，可改用自定义宽高。", color = pclPalette.gray2, fontSize = 12)
     }
 
     // ---- 陀螺仪

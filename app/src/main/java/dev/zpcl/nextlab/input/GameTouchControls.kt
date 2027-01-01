@@ -39,6 +39,13 @@ class GameTouchControls(context: Context) : View(context) {
     /** 输入后端：26.3 起 SDL，老版本 GLFW（[GlfwGameInput]）；由 GameActivity 在确定版本后设置。 */
     internal var input: GameInput = SdlGameInput
         set(v) { releaseAll(); field = v }
+    internal var buttonScale = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            cachedBounds = null
+            invalidate()
+        }
     /** 视角灵敏度：屏幕上的位移直接当鼠标像素位移，1.0 与桌面手感接近。 */
     var sensitivity = 1f
     /** 「启动器功能」类按钮：输入法 / 菜单 / 鼠标模式由 GameActivity 处理。 */
@@ -85,6 +92,7 @@ class GameTouchControls(context: Context) : View(context) {
     /** 「设置 → 控制设置」；游戏页回到前台时重读。 */
     internal var setup: ControlSetup = ControlSetup()
         set(v) {
+            if (v.hotbar != field.hotbar) { hotbar.reset(); cachedBounds = null }
             val modeChanged = v.mouseMode != field.mouseMode
             if (!v.physicalMouse && mouseBits != 0) mouseButtons(0)
             field = v
@@ -108,7 +116,7 @@ class GameTouchControls(context: Context) : View(context) {
     var captureAllowed = true
         set(value) {
             field = value
-            if (!value) absoluteX = Float.NaN
+            if (!value) { absoluteX = Float.NaN; absoluteY = Float.NaN }
             updateCapture()
         }
     private var absoluteX = Float.NaN
@@ -150,6 +158,7 @@ class GameTouchControls(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        hotbar.reset()
         cachedBounds = null
         layout.resizeImported(w,h,density)
         cursorX = w / 2f; cursorY = h / 2f
@@ -228,7 +237,10 @@ class GameTouchControls(context: Context) : View(context) {
         }
         val s = if (input.grabbed() == 1) Visibility.IN_GAME else Visibility.IN_MENU
         if (s == scene) return
+        hotbar.reset()
+        cachedBounds = null
         scene = s
+        if (s == Visibility.IN_GAME) onEnterWorld()
         absoluteX = Float.NaN
         updateCapture()
         cancelHidden()
@@ -240,7 +252,7 @@ class GameTouchControls(context: Context) : View(context) {
 
     private fun bounds(b: ControlButton, out: RectF = rect): RectF {
         val cx = b.cx(width.toFloat(), density); val cy = b.cy(height.toFloat(), density)
-        val hw = dp(b.w) / 2; val hh = dp(b.h) / 2
+        val hw = dp(b.w) * buttonScale / 2; val hh = dp(b.h) * buttonScale / 2
         out.set(cx - hw, cy - hh, cx + hw, cy + hh); return out
     }
 
@@ -281,9 +293,13 @@ class GameTouchControls(context: Context) : View(context) {
         if (!buttonsVisible) return emptyList()
         cachedBounds?.let { return it }
         val visible = visibleCandidates()
-        val result = visible.mapNotNull { b ->
-            if (b.action == ActionType.DECORATION || !autoVisible(b)) return@mapNotNull null
+        val result = visible.mapNotNullTo(ArrayList<android.graphics.Rect>()) { b ->
+            if (b.action == ActionType.DECORATION || !autoVisible(b)) return@mapNotNullTo null
             android.graphics.Rect().also { bounds(b).roundOut(it) }.takeIf { it.intersect(0, 0, width, height) }
+        }
+        if (scene == Visibility.IN_GAME && setup.hotbar.enabled && !titleScreen) {
+            val bar = hotbarBounds()
+            if (!bar.isEmpty) result.add(bar)
         }
         if (visible.none { it.autoShow }) cachedBounds = result
         return result
@@ -312,7 +328,7 @@ class GameTouchControls(context: Context) : View(context) {
             }
             shape(r, radius, b.corners)
             text.typeface = if (b.bold) bold else Typeface.DEFAULT
-            b.drawControlFace(c, r, path, fill, text, down, dp(1f))
+            b.drawControlFace(c, r, path, fill, text, down, dp(buttonScale))
         }
         // 菜单里始终画虚拟指针：滑动控制下是触控板光标，点击控制下停在最后一次点的位置
         if (scene == Visibility.IN_MENU && (!setup.hideMouse || mouseLast)) drawPointer(c)
@@ -432,28 +448,56 @@ class GameTouchControls(context: Context) : View(context) {
             sendMove(cursorX, cursorY, 0f, 0f)
             invalidate()
         } else if (e.actionMasked == MotionEvent.ACTION_MOVE || e.actionMasked == MotionEvent.ACTION_HOVER_MOVE) {
-            // 某些系统会推迟或拒绝指针捕获。捕获前按绝对位置差移动，避免首帧跳转。
-            if (absoluteX.isFinite()) look(e.x - absoluteX, e.y - absoluteY)
-            absoluteX = e.x
-            absoluteY = e.y
+            movePhysicalMouse(e, captured = false)
         }
         mouseActions(e)
         return true
     }
 
-    /** 捕获时 X/Y 是原始相对量。滚轮与按键事件不能再次累加位移。 */
+    // 同一批次的两轴必须来自同一套坐标。单轴为零表示该方向没动，不能拿绝对坐标补齐。
+    private fun movePhysicalMouse(e: MotionEvent, captured: Boolean) {
+        var dx = 0.0
+        var dy = 0.0
+        var relative = false
+        val last = e.historySize
+        for (i in 0..last) {
+            val x = if (i == last) e.getAxisValue(MotionEvent.AXIS_RELATIVE_X)
+                else e.getHistoricalAxisValue(MotionEvent.AXIS_RELATIVE_X, i)
+            val y = if (i == last) e.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)
+                else e.getHistoricalAxisValue(MotionEvent.AXIS_RELATIVE_Y, i)
+            if (x != 0f || y != 0f) relative = true
+            dx += x
+            dy += y
+        }
+        if (!relative && captured) {
+            // 部分系统捕获后只在 X/Y 中报告相对位移。
+            dx = e.x.toDouble()
+            dy = e.y.toDouble()
+            for (i in 0 until last) {
+                dx += e.getHistoricalX(i)
+                dy += e.getHistoricalY(i)
+            }
+        } else if (!relative) {
+            // 捕获前或系统拒绝捕获时，只对绝对位置做差，首个样本作为基准。
+            val previousX = if (absoluteX.isFinite()) absoluteX else if (last > 0) e.getHistoricalX(0) else e.x
+            val previousY = if (absoluteX.isFinite() && absoluteY.isFinite()) absoluteY else if (last > 0) e.getHistoricalY(0) else e.y
+            dx = e.x.toDouble() - previousX
+            dy = e.y.toDouble() - previousY
+        }
+        absoluteX = if (captured) Float.NaN else e.x
+        absoluteY = if (captured) Float.NaN else e.y
+        if (!dx.isFinite() || !dy.isFinite()) return
+        val gain = if (scene == Visibility.IN_GAME) sensitivity * setup.captureSensitivity / 100.0 else 1.0
+        look((dx * gain).toFloat(), (dy * gain).toFloat())
+    }
+
+    /** 滚轮与按键事件不能再次累加位移。 */
     fun capturedMouse(e: MotionEvent): Boolean {
         if (!setup.physicalMouse || !captureAllowed || visibility != VISIBLE) return false
         mouseSeen()
         absoluteX = Float.NaN
         if (e.actionMasked == MotionEvent.ACTION_MOVE || e.actionMasked == MotionEvent.ACTION_HOVER_MOVE) {
-            var dx = e.x
-            var dy = e.y
-            for (i in 0 until e.historySize) {
-                dx += e.getHistoricalX(i)
-                dy += e.getHistoricalY(i)
-            }
-            look(dx, dy)
+            movePhysicalMouse(e, captured = true)
             if (scene != Visibility.IN_GAME) invalidate()
         }
         mouseActions(e)
@@ -699,6 +743,29 @@ class GameTouchControls(context: Context) : View(context) {
 
     // ---- 触摸 ----
 
+    internal var onEnterWorld: () -> Unit = {}
+    internal var hotbarOptions = HotbarOptions()
+    internal fun previewHotbar(settings: HotbarSettings, w: Int, h: Int) =
+        settings.bounds(w,h,gameSize,hotbarOptions.scale)
+    private fun hotbarBounds() = previewHotbar(setup.hotbar,width,height)
+    private val hotbar = TouchHotbar(this, {
+        buttonsVisible && !titleScreen && input.grabbed() == 1
+    }) { index ->
+        val rust = input as? RustGameInput
+        if (rust != null && index < 9) {
+            rust.selectSlot(index+1)
+            true
+        } else {
+            // Never turn a long press into Ctrl+Q (discard stack).
+            if (index == 10 && modMask() and PojavInput.MOD_LCTRL != 0) return@TouchHotbar false
+            val key = dev.zpcl.nextlab.controls.Keys.byScancode(hotbarOptions.scans[index]) ?: return@TouchHotbar false
+            if (keyCount.containsKey(key.scancode)) return@TouchHotbar false
+            down(key.scancode, key.keycode)
+            up(key.scancode, key.keycode)
+            true
+        }
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (isRealMouse(e) && physicalMouse(e)) return true
         if (mouseLast) { mouseLast = false; invalidate() }
@@ -706,12 +773,12 @@ class GameTouchControls(context: Context) : View(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
-                fingerDown(e.getX(i), e.getY(i), e.getPointerId(i))
+                fingerDown(e.getX(i), e.getY(i), e.getPointerId(i), e.eventTime)
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) fingerMove(e.getX(i), e.getY(i), e.getPointerId(i))
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val i = e.actionIndex
-                fingerUp(e.getX(i), e.getY(i), e.getPointerId(i))
+                fingerUp(e.getX(i), e.getY(i), e.getPointerId(i), e.eventTime)
             }
             MotionEvent.ACTION_CANCEL -> releaseAll()
         }
@@ -723,8 +790,13 @@ class GameTouchControls(context: Context) : View(context) {
         return true
     }
 
-    private fun fingerDown(x: Float, y: Float, id: Int) {
+    private fun fingerDown(x: Float, y: Float, id: Int, time: Long) {
+        syncGrab()
         val b = hit(x, y)
+        if (b == null && scene == Visibility.IN_GAME && setup.hotbar.enabled) {
+            refreshGameSize()
+            if (hotbar.down(id,x,y,time,hotbarBounds(),setup.hotbar)) return
+        }
         if (b != null) {
             if (b.action == ActionType.STICK) {
                 if (b !in held.values) {
@@ -792,6 +864,7 @@ class GameTouchControls(context: Context) : View(context) {
     }
 
     private fun fingerMove(x: Float, y: Float, id: Int) {
+        if (hotbar.move(id,x,y)) return
         dragging[id]?.let { b -> cachedBounds = null; b.importedBounds = null; b.place(x, y, width.toFloat(), height.toFloat(), density); return }
         val old = held[id]
         if (old != null) {
@@ -838,7 +911,8 @@ class GameTouchControls(context: Context) : View(context) {
         look(dx, dy)
     }
 
-    private fun fingerUp(x: Float, y: Float, id: Int) {
+    private fun fingerUp(x: Float, y: Float, id: Int, time: Long) {
+        if (hotbar.up(id,x,y,time)) return
         longPress?.let(::removeCallbacks); longPress = null
         dragging.remove(id)?.let {
             runCatching { ControlStore.save(context, layout, loadedFile) }
@@ -874,6 +948,7 @@ class GameTouchControls(context: Context) : View(context) {
 
     /** 隐藏、失焦、退出前必须松开：否则游戏会以为某个键一直按着。锁定的键也一并解锁。 */
     fun releaseAll() {
+        hotbar.reset()
         longPress?.let(::removeCallbacks); longPress = null
         for ((id, b) in held) finishGesture(id, b, cancelled = true)
         for (b in sticks.keys.toList()) release(b)

@@ -1,8 +1,8 @@
 /* PojavLauncher ctxbridges/gl_bridge.c (maks, 2022), LGPL-3.0.
  * 本项目改动（2026-11-28）：配对回收窗口、表面与上下文；区分窗口交换成功和 1x1 pbuffer。
  * 0.15：EGL 经上游 egl_loader 从 POJAVEXEC_EGL（缺省 libEGL.so）动态取得，
- * 以便 MobileGlues 这类自带 EGL 层的渲染器接管上下文；POJAV_RENDERER 以 opengles3
- * 开头时创建 ES 3 上下文。原件保存在 upstream/。 */
+ * 以便 MobileGlues 这类自带 EGL 层的渲染器接管上下文；与渲染器共用 LIBGL_ES。
+ * 原件保存在 upstream/。 */
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <android/native_window.h>
@@ -84,8 +84,8 @@ bool gl_init(void) {
     if (!egl_loaded) {
         if (!load_egl()) return false;
         egl_loaded = true;
-        const char *renderer = getenv("POJAV_RENDERER");
-        es_version = renderer && strncmp(renderer, "opengles3", 9) == 0 ? 3 : 2;
+        const char *gles = getenv("LIBGL_ES");
+        es_version = gles && strcmp(gles, "3") == 0 ? 3 : 2;
     }
     display = eglGetDisplay_p(EGL_DEFAULT_DISPLAY);
     if (display == EGL_NO_DISPLAY) {

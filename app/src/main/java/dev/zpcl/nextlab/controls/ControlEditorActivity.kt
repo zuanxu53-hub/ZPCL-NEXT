@@ -28,19 +28,44 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 
-/**
- * 启动器内置的控件编辑器（与独立 App「ZPCL 控件编辑器」同一套代码）。
- * 改动实时写进 [ControlStore]：从游戏里打开的，返回游戏就按新布局生效；
- * 从设置打开的，下次进游戏生效。
- */
-open class ControlEditorActivity : ComponentActivity() {
+/** 从设置单独进入时使用独立窗口，游戏内复用同一份编辑器视图。 */
+class ControlEditorActivity : ComponentActivity() {
     companion object {
-        /** 从游戏悬浮菜单打开：工具栏显示「返回游戏」。 */
         const val EXTRA_FROM_GAME = "fromGame"
-        /** 指定要编辑的布局文件绝对路径；省略时编辑当前生效布局。 */
         const val EXTRA_FILE_PATH = "filePath"
-        private const val REQ_EXPORT = 1
-        private const val REQ_IMPORT = 2
+    }
+
+    private lateinit var session: EditorSession
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val file = intent.getStringExtra(EXTRA_FILE_PATH)?.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+            ?: ControlStore.activeFile(this)
+        session = EditorSession(this, file, intent.getBooleanExtra(EXTRA_FROM_GAME, false), ::finish)
+        setContentView(session.createView())
+        onBackPressedDispatcher.addCallback(this) { session.back() }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::session.isInitialized) session.hideBars()
+    }
+
+    @Deprecated("Activity 结果回调")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        session.result(requestCode, resultCode, data)
+    }
+}
+
+internal class EditorSession(
+    private val host: android.app.Activity,
+    private val targetFile: java.io.File,
+    private val fromGame: Boolean,
+    private val finish: () -> Unit
+) : android.view.ContextThemeWrapper(host, android.R.style.Theme_Material_Light_NoActionBar_Fullscreen) {
+    companion object {
+        private const val REQ_EXPORT = 0x4e11
+        private const val REQ_IMPORT = 0x4e12
         private const val BLUE = 0xFF0B5BCB.toInt()
         private val COLORS = intArrayOf(0x0B5BCB, 0x1E88E5, 0x00897B, 0x43A047, 0xF9A825, 0xEF6C00, 0xCE2111, 0x8E24AA, 0x404040, 0x000000, 0xFBFBFB, 0xFFFFFF)
     }
@@ -48,7 +73,6 @@ open class ControlEditorActivity : ComponentActivity() {
     private var current = ControlLayout()
     /** 最近一次手动保存的快照；编辑中的 current 仅作为实时预览草稿。 */
     private var savedSnapshot = ""
-    private var targetFile: java.io.File? = null
     private var closePromptOpen = false
     private lateinit var editor: EditorView
     private lateinit var status: TextView
@@ -56,36 +80,29 @@ open class ControlEditorActivity : ComponentActivity() {
     private lateinit var layerButton: TextView
     private lateinit var previewBtn: TextView
     private lateinit var prefs: android.content.SharedPreferences
-    /** 叠在游戏画面上的透明编辑器（[ControlEditorOverlayActivity]）。 */
-    protected open val overlay get() = false
-    private val fromGame by lazy { overlay || intent.getBooleanExtra(EXTRA_FROM_GAME, false) }
-
+    private val window get() = host.window
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    // 编辑器窗口及其弹窗共享启动器的界面密度，键位坐标仍使用游戏的实际密度。
-    override fun attachBaseContext(base: Context) {
-        val scale = LocalDeskStore(base).uiScale.factor
-        val config = Configuration().apply {
-            densityDpi = (base.resources.displayMetrics.densityDpi.coerceAtLeast(160) * scale).roundToInt()
+    init {
+        val scale = LocalDeskStore(host.applicationContext).uiScale.factor
+        applyOverrideConfiguration(Configuration().apply {
+            densityDpi = (host.resources.displayMetrics.densityDpi.coerceAtLeast(160) * scale).roundToInt()
             fontScale = 1f
-        }
-        super.attachBaseContext(base.createConfigurationContext(config))
+        })
     }
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
-        onBackPressedDispatcher.addCallback(this@ControlEditorActivity) {
-            if (layers.visibility == View.VISIBLE) closeLayers() else requestClose()
-        }
-        targetFile = intent.getStringExtra(EXTRA_FILE_PATH)?.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
-            ?: ControlStore.activeFile(this)
-        current = ControlStore.load(this, targetFile)
+    fun back() {
+        if (layers.visibility == View.VISIBLE) closeLayers() else requestClose()
+    }
+
+    fun createView(): FrameLayout {
+        current = ControlStore.load(applicationContext, targetFile)
         savedSnapshot = current.toJson()
 
         val root = FrameLayout(this)
         editor = EditorView(this) { current }.apply {
             onCanvasResize = { _, _ ->
-                val clean = !this@ControlEditorActivity.dirty
+                val clean = !this@EditorSession.dirty
                 resolveImported()
                 if (clean) savedSnapshot = current.toJson()
             }
@@ -95,7 +112,7 @@ open class ControlEditorActivity : ComponentActivity() {
             onPreviewPress = { status.text = "「${it.label}」→ ${it.describe()}" }
         }
         root.addView(editor, FrameLayout.LayoutParams(-1, -1))
-        if (overlay) { editor.gameBackdrop = true; root.setBackgroundColor(Color.TRANSPARENT) }
+        if (fromGame) { editor.gameBackdrop = true; root.setBackgroundColor(Color.TRANSPARENT) }
         prefs = getSharedPreferences("editor", MODE_PRIVATE)
         editor.magnet = prefs.getBoolean("magnet", true)
 
@@ -129,14 +146,12 @@ open class ControlEditorActivity : ComponentActivity() {
         root.addView(layers, FrameLayout.LayoutParams(dp(340), -2, Gravity.CENTER_VERTICAL or Gravity.END).apply {
             setMargins(dp(10), dp(46), dp(10), dp(32))
         })
-        setContentView(root)
-        hideBars()
         showStatus(null)
+        return root
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
-
-    private fun hideBars() {
+    fun hideBars() {
+        if (fromGame) return
         if (android.os.Build.VERSION.SDK_INT >= 30) window.insetsController?.let {
             it.hide(WindowInsets.Type.systemBars())
             it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -254,7 +269,7 @@ open class ControlEditorActivity : ComponentActivity() {
 
     /** 唯一写入布局文件的入口：用户点工具栏「保存」或离开时选择「保存」。 */
     private fun saveDraft(): Boolean {
-        val result = runCatching { ControlStore.save(this, current, targetFile) }
+        val result = runCatching { ControlStore.save(applicationContext, current, targetFile) }
         result.onFailure { hint("保存失败：${it.message}") }
         if (result.isFailure) return false
         savedSnapshot = current.toJson()
@@ -611,21 +626,20 @@ open class ControlEditorActivity : ComponentActivity() {
             .setOnDismiss { hideBars() }
             .setPositiveButton("选择保存位置") {
                 current.name = name.text.toString().trim().ifEmpty { "我的布局" }; markDirty()
-                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                host.startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/json").putExtra(Intent.EXTRA_TITLE, "${current.name}.json"), REQ_EXPORT)
             }.setNegativeButton("取消").show()
     }
 
     private fun importFile() {
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream")), REQ_IMPORT)
     }
 
-    @Deprecated("Activity 结果回调")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
+    fun result(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQ_IMPORT && requestCode != REQ_EXPORT) return
         val uri = data?.data ?: return
-        if (resultCode != RESULT_OK) return
+        if (resultCode != android.app.Activity.RESULT_OK) return
         runCatching {
             when (requestCode) {
                 REQ_EXPORT -> {

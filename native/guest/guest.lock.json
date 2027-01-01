@@ -45,6 +45,11 @@
       "lwjgl-stb.jar": "f9bc3d2314f61916185e7c7f261910c68a66b2e6",
       "lwjgl-tinyfd.jar": "31a3ba0eff32c61ea1e123e7c2a2b6b2a79a0e82"
     },
+    "alignedJar": {
+      "recipe": "AlignLegacyGL.java (JDK 25.0.3), inject PojavRendererInit into the matching GLCapabilities from jre_lwjgl3glfw/libs/lwjgl-opengl.jar",
+      "bindingSha256": "acc48e0eaa8eea0e9a4c16c371874c912afd3a5f83a9ea9bb28df91372e2c8c2",
+      "size": 2969062, "sha256": "b02c38e3c3738843920e58cb7e08d3e8550ed33ef02378db5bc9f3a22bbbd4bc"
+    },
     "jar": {
       "path": "app_pojavlauncher/src/main/assets/components/lwjgl3/lwjgl-glfw-classes.jar",
       "size": 2940058, "blob": "9d64762f2dc74583768a5009adc9a93610683af7", "sha256": "1bf89a90cbcc0bb4bd07511afc92e8345ff221d2a7ab1a04f2fcbc1bd09a3ffd",

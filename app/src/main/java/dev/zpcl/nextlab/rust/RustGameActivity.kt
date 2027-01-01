@@ -26,7 +26,8 @@ import java.io.File
 open class RustGameActivity : NativeActivity() {
     private var joinService: RustJoinService? = null
     private var touch: RustTouchOverlay? = null
-    private var inputPath: File? = null
+    private var live = RustLiveSettings()
+    private var useZpcl = false
     private lateinit var cover: ComponentDialog
     private val startup = RustRevealGate()
     private var gameSurface: SurfaceHolder? = null
@@ -66,11 +67,16 @@ open class RustGameActivity : NativeActivity() {
                 scope.launch { delay(120_000); session.delete() }
             }
         }
-        val enabled = !preparing && RustControlsStore(home).usesOverlay()
-        inputPath = RustGameInput.configure(home, enabled).takeIf { enabled }
+        useZpcl = !preparing && RustControlsStore(home).usesOverlay()
+        // A killed process can leave its AF_UNIX pathname behind. Only the new
+        // game process owns this socket, never the resource preparer.
+        if (!preparing) RustGameInput.removeStaleSocket(home)
+        RustGameInput.configure(home, !preparing, intent.getStringExtra(RustLaunchActivity.SERVER),
+            intent.getStringExtra(WorldQuickPlay.EXTRA))
         System.loadLibrary("sunrise_android")
         super.onCreate(state)
         if (log == null) return
+        pluginSession = PluginSession.attach(this, "rust", state == null)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // NativeActivity 独占宿主窗口的 Surface，独立的应用内窗口才能盖住原生启动画面。
         cover = ComponentDialog(this, android.R.style.Theme_Material_Light_NoActionBar_Fullscreen).apply {
@@ -82,6 +88,7 @@ open class RustGameActivity : NativeActivity() {
             show()
             window?.setLayout(-1, -1)
         }
+        applyLive(runCatching { RustControlsStore(home).liveSettings() }.getOrDefault(live))
         immersive()
         overlay = RustGameOverlay(this) { splash.logs }
         overlay.attach(cover.window!!.decorView)
@@ -164,12 +171,53 @@ open class RustGameActivity : NativeActivity() {
         }
     }
 
+    internal fun sampleHubHeader(result: (android.graphics.Rect?) -> Unit) {
+        val holder = gameSurface
+        if (!resumed || cover.isShowing || holder == null || !holder.surface.isValid) {
+            result(null)
+            return
+        }
+        val generation = surfaceGeneration
+        val bounds = holder.surfaceFrame
+        val width = bounds.width()
+        val height = bounds.height()
+        if (width < 320 || height < 160) {
+            result(null)
+            return
+        }
+        val crop = android.graphics.Rect(0, 0, width, height)
+        val w = minOf(width, 640)
+        val h = maxOf(1, crop.height() * w / width)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        try {
+            PixelCopy.request(holder.surface, crop, bitmap, { code ->
+                try {
+                    if (code != PixelCopy.SUCCESS || generation != surfaceGeneration || !resumed || isDestroyed) {
+                        result(null)
+                    } else {
+                        val pixels = IntArray(w * h)
+                        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+                        val hub = StarlingHeader.detect(pixels, w, h)
+                        val host = window.decorView
+                        fun map(r: android.graphics.Rect) = android.graphics.Rect(
+                            r.left * host.width / w, r.top * host.height / h,
+                            r.right * host.width / w, r.bottom * host.height / h)
+                        result(hub?.let(::map))
+                    }
+                } finally { bitmap.recycle() }
+            }, Handler(Looper.getMainLooper()))
+        } catch (_: IllegalArgumentException) {
+            bitmap.recycle()
+            result(null)
+        }
+    }
+
     private fun revealGame() {
         if (!cover.isShowing || isFinishing || isDestroyed || splash.failed) return
         splash.onReveal = null
         cover.dismiss()
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        inputPath?.let { endpoint -> touch = RustTouchOverlay(this, endpoint) { overlay.menu() } }
+        switchTouch(useZpcl)
+        applyLive(live)
         overlay.attach(window.decorView)
     }
 
@@ -179,15 +227,65 @@ open class RustGameActivity : NativeActivity() {
     }
     // 旧进程必须完全退出后，新进程才能读取设置并占用游戏目录。
     private val lifetime = android.os.Binder()
-    internal fun restartToApply() {
+    private var restarting = false
+
+    internal fun switchTouch(enabled: Boolean) {
+        useZpcl = enabled
+        if (isFinishing || isDestroyed || !::cover.isInitialized || cover.isShowing) return
+        if (!enabled) {
+            touch?.close()
+            touch = null
+        } else if (touch == null) {
+            touch = RustTouchOverlay(this, RustGameInput.endpoint(filesDir)) { overlay.menu() }
+            touch?.applyLive(live)
+        }
+    }
+
+    internal fun applyLive(settings: RustLiveSettings) {
         if (isFinishing || isDestroyed) return
-        startActivity(android.content.Intent(this, RustLaunchActivity::class.java)
-            .putExtras(Bundle().apply { putBinder(RustLaunchActivity.PREVIOUS_PROCESS, lifetime) }))
+        live = settings
+        if (settings.keepAwake || (::cover.isInitialized && cover.isShowing))
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val orientation = if (settings.lockRotation) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (requestedOrientation != orientation) requestedOrientation = orientation
+        touch?.applyLive(settings)
+    }
+
+    internal fun restartToApply(savedAndConfirmed: Boolean = false) {
+        if (restarting || isFinishing || isDestroyed) return
+        if (this is RustPrepareActivity) {
+            finish()
+            return
+        }
+        restarting = true
+        releaseTouch()
+        try {
+            startActivity(RustLaunchActivity.restartIntent(this, lifetime, intent))
+        } catch (error: RuntimeException) {
+            restarting = false
+            android.util.Log.e("RustGame", "Could not hand off restart", error)
+            android.widget.Toast.makeText(this, "无法重启游戏，请保存进度后返回首页重试。", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        // NativeActivity can block in a lifecycle callback before onDestroy returns.
+        // Only the explicit "saved and restart" action can time out this process.
+        if (savedAndConfirmed) {
+            kotlin.concurrent.thread(name = "RustRestartExit", isDaemon = true) {
+                SystemClock.sleep(12_000L)
+                android.util.Log.w("RustGame", "Native shutdown stalled during confirmed restart")
+                Process.killProcess(Process.myPid())
+            }
+        }
         finish()
     }
 
-    fun restart() = runOnUiThread { finish() }
-    fun restart(message: String) = restart()
+    // Starling also calls restart(String) when the player explicitly asks for the launcher.
+    fun restart() = runOnUiThread {
+        if (File(filesDir, "launcher-open").exists()) finish() else restartToApply()
+    }
+    fun restart(message: String?) = restart()
     fun hideKeyboard() = runOnUiThread {
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(window.decorView.windowToken,0)
     }
@@ -212,9 +310,28 @@ open class RustGameActivity : NativeActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
-        if (::overlay.isInitialized) overlay.onResume()
     }
 
+    @Deprecated("Activity 结果回调")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (::overlay.isInitialized) overlay.editorResult(requestCode, resultCode, data)
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (::overlay.isInitialized && overlay.nativeMenu && event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) overlay.backInEditor()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    @Deprecated("NativeActivity back")
+    override fun onBackPressed() {
+        if (!::overlay.isInitialized || !overlay.backInEditor()) super.onBackPressed()
+    }
+
+    internal fun editingControls(value: Boolean) { touch?.editing(value) }
     internal fun refreshTouch() = touch?.refresh()
     internal fun releaseTouch() = touch?.release()
 
@@ -225,7 +342,10 @@ open class RustGameActivity : NativeActivity() {
         super.onPause()
     }
 
+    private var pluginSession: PluginSession? = null
+
     override fun onDestroy() {
+        pluginSession?.close()
         joinService?.close()
         touch?.close()
         if (intent.getBooleanExtra(RustPlayer.ONLINE, false)) RustPlayer.session(this).delete()

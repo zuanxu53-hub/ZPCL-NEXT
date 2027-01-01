@@ -187,14 +187,31 @@ internal object FileDownloads {
     private val safeName = Regex("[^/\\\\:*?\"<>|\\x00-\\x1F\\x7F]{1,200}")
     fun validFileName(name: String) = safeName.matches(name) && name != "." && name != ".." && !name.startsWith(".")
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    fun start(context: Context, file: CatalogFile, category: CatalogCategory, gameDir: File, versionName: String) {
+    fun start(context: Context, file: CatalogFile, category: CatalogCategory, gameDir: File, versionName: String, rustMod: RustModFile? = null) {
         val url = file.url ?: throw IOException("该文件没有提供下载地址。")
-        val folder = folderOf(category) ?: throw IOException("整合包安装尚未接入。")
+        val folder = if (rustMod != null) (if (rustMod.native) "sunrise-native-mods" else "sunrise-mods") else folderOf(category) ?: throw IOException("整合包安装尚未接入。")
         if (!validFileName(file.name)) throw IOException("文件名不安全：${file.name}")
         val app = context.applicationContext
         val item = FileJob(DownloadTaskIds.allocate(), file.displayName ?: file.name, versionName, folder)
         item.total = file.sizeBytes ?: 0L
+        enqueue(item) { progress ->
+            val dir = File(gameDir, folder).also { it.mkdirs() }
+            val target = if (category == CatalogCategory.WORLD) File(app.cacheDir, "world-downloads/${file.name}") else File(dir, file.name)
+            target.parentFile?.mkdirs()
+            val assetSource = SystemSetup.ensureLoaded(app).assetPlatformSource.toDownloadSource()
+            if (rustMod != null) kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+                RustResources.install(rustMod, target, progress)
+            } else GameDownloader.fetch(DownloadTask(target, url, file.sha1, file.sizeBytes), assetSource, progress)
+            if (category == CatalogCategory.WORLD) {
+                val world = extractWorld(target, dir)
+                target.delete()
+                world.path
+            } else target.path
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun enqueue(item: FileJob, transfer: suspend (DownloadProgress) -> String) {
         jobs.add(item)
         item.job = scope.launch(start = CoroutineStart.ATOMIC) {
             val progress = DownloadProgress()
@@ -206,16 +223,7 @@ internal object FileDownloads {
                 }
             }
             val result: FileJobState = try {
-                val dir = File(gameDir, folder).also { it.mkdirs() }
-                val target = if (category == CatalogCategory.WORLD) File(app.cacheDir, "world-downloads/${file.name}") else File(dir, file.name)
-                target.parentFile?.mkdirs()
-                val assetSource = SystemSetup.ensureLoaded(app).assetPlatformSource.toDownloadSource()
-                GameDownloader.fetch(DownloadTask(target, url, file.sha1, file.sizeBytes), assetSource, progress)
-                if (category == CatalogCategory.WORLD) {
-                    val world = extractWorld(target, dir)
-                    target.delete()
-                    FileJobState.Finished(world.path)
-                } else FileJobState.Finished(target.path)
+                FileJobState.Finished(transfer(progress))
             } catch (e: CancellationException) {
                 FileJobState.Failed("已取消下载。", cancelled = true)
             } catch (e: Exception) {

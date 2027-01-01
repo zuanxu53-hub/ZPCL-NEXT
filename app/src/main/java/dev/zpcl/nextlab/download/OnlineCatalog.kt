@@ -64,7 +64,7 @@ enum class CatalogLoader(val label: String, internal val modrinthName: String, i
     FABRIC("Fabric", "fabric", 4), FORGE("Forge", "forge", 1), NEOFORGE("NeoForge", "neoforge", 6), QUILT("Quilt", "quilt", 5)
 }
 data class CatalogQuery(val category: CatalogCategory, val source: CatalogSource, val keyword: String = "", val gameVersion: String = "", val sort: CatalogSort = CatalogSort.RELEVANCE, val loader: CatalogLoader? = null, val tag: String = "")
-data class CatalogPage(val projects: List<CatalogProject>, val total: Int, val nextOffset: Int?, val notice: String? = null)
+data class CatalogPage(val projects: List<CatalogProject>, val total: Int, val nextOffset: Int?, val notice: String? = null, val rustMods: Map<String, RustModFile> = emptyMap())
 internal fun mergeCatalogPages(results: List<Result<CatalogPage>>, offset: Int): CatalogPage {
     val pages = results.mapNotNull { it.getOrNull() }; val failure = results.firstNotNullOfOrNull { it.exceptionOrNull() }
     if (pages.isEmpty()) throw (failure as? OnlineCatalogException) ?: OnlineCatalogException(failure?.message ?: "没有获取到结果。")

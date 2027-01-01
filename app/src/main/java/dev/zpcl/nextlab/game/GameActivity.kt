@@ -130,7 +130,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     /** 「设置 → 控制设置」。 */
     private var controlSetup = ControlSetup()
     /** 打开控件编辑器前藏起了游戏控件层：回到游戏时要恢复。 */
-    private var controlsHiddenForEditor = false
+    private var liveEditor: dev.zpcl.nextlab.controls.EditorSession? = null
     /** 「设置 → 其他 → 游戏内悬浮窗」。 */
     private var systemSetup = SystemSetup()
     private var lastSwapCount = 0L
@@ -248,6 +248,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        pluginSession = PluginSession.attach(this, "java", state == null)
         val version = intent.getStringExtra(EXTRA_VERSION).orEmpty()
         val memory = intent.getIntExtra(EXTRA_MEMORY, 0)
         val name = playerName(intent.getStringExtra(EXTRA_NAME).orEmpty())
@@ -259,12 +260,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             fail("启动失败", "游戏版本或内存配置无效。", "Invalid game version or memory setting")
             return
         }
+        val world = intent.getStringExtra(WorldQuickPlay.EXTRA)
         spec = LaunchSpec(version, memory, name, 0, 0, intent.getStringExtra(EXTRA_ACCOUNT),
-            intent.getStringExtra(EXTRA_THIRD_PARTY))
+            intent.getStringExtra(EXTRA_THIRD_PARTY), world)
         versionOptions = VersionSettings.read(this, version)
         // 首页「快速进入服务器」点进来的地址优先于版本里设置的自动进入服务器
         val server = intent.getStringExtra(EXTRA_SERVER)?.takeIf { VersionOptions.validServer(it) && it.isNotBlank() }
-        options = versionOptions.copy(autoServer = server ?: versionOptions.autoServer).applyTo(LaunchSettings.read(this))
+        options = versionOptions.copy(autoServer = if (world != null) "" else server ?: versionOptions.autoServer)
+            .applyTo(LaunchSettings.read(this))
         writeConfiguration(version, memory, options)
         if (state == null) VersionSettings.countLaunch(this, version)
 
@@ -325,6 +328,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         buildSplash(root)
         buildFloating(root)
         setContentView(root)
+        // Let the splash draw first, then compose and measure once while the game loads.
+        menu.postDelayed({ prepareMenu() }, 400L)
         hideSystemBars()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -394,30 +399,52 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         menu = FrameLayout(this).apply {
-            visibility = View.GONE
+            visibility = View.INVISIBLE
             isClickable = true
         }
         root.addView(menu, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun editGameLayout() {
-        if (this@GameActivity::controls.isInitialized) {
-            controls.releaseAll()
-            // 编辑器是透明窗口叠在游戏上：游戏自己的控件层必须藏起来，
-            // 否则画面上会出现「两层按键」——下面一层游戏控件，上面一层编辑器。
-            controlsHiddenForEditor = controls.visibility == View.VISIBLE
-            controls.visibility = View.GONE
+        if (liveEditor != null || isFinishing) return
+        val root = menu.parent as FrameLayout
+        val previous = controls.visibility
+        lateinit var canvas: View
+        val editor = dev.zpcl.nextlab.controls.EditorSession(this, controls.activeLayoutFile(), true) {
+            root.removeView(canvas)
+            liveEditor = null
+            controls.reloadIfChanged()
+            controls.visibility = previous
+            detachMenu()
+            applyOverlaySetup()
         }
-        startActivity(
-            Intent(this@GameActivity, dev.zpcl.nextlab.controls.ControlEditorOverlayActivity::class.java)
-                .putExtra(
-                    dev.zpcl.nextlab.controls.ControlEditorActivity.EXTRA_FILE_PATH,
-                    controls.activeLayoutFile().absolutePath,
-                ),
-        )
+        canvas = editor.createView()
+        liveEditor = editor
+        menuOpen = true
+        gyro?.stop()
+        controls.captureAllowed = false
+        controls.releaseAll()
+        controls.visibility = View.GONE
+        fab.visibility = View.GONE
+        root.addView(canvas, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    @Deprecated("Activity 结果回调")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        liveEditor?.result(requestCode, resultCode, data)
+    }
+
+    private var menuSession by mutableIntStateOf(0)
+    private fun prepareMenu() {
+        if (menu.childCount != 0 || isFinishing || isDestroyed) return
+        menu.addView(ComposeView(this).apply {
+            setContent { PclTheme { JavaMenu() } }
+        }, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun toggleMenu() {
+        liveEditor?.let { it.back(); return }
         if (menuOpen) { closeMenu(); return }
         menuOpen = true
         gyro?.stop()
@@ -426,10 +453,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         keyboard.release(controls.input)
         gamepad?.releaseAll()
         controls.releaseAll()
+        prepareMenu()
+        menuSession++
         menu.visibility = View.VISIBLE
-        menu.addView(ComposeView(this).apply {
-            setContent { PclTheme { JavaMenu() } }
-        }, FrameLayout.LayoutParams(-1, -1))
     }
 
     private var dismissMenu: (() -> Unit)? = null
@@ -439,11 +465,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun detachMenu() {
-        dismissMenu = null
         menuOpen = false
         if (gameResumed) gyro?.start(controlSetup)
-        menu.visibility = View.GONE
-        menu.removeAllViews()
+        menu.visibility = View.INVISIBLE
         controls.captureAllowed = hasWindowFocus()
     }
 
@@ -466,20 +490,31 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (closing) return
             closing = true
             scope.launch {
-                slide.animateTo(0f, tween(140))
-                detachMenu()
-                after()
-            }
-        }
-        LaunchedEffect(Unit) { slide.animateTo(1f, tween(210)) }
-        DisposableEffect(Unit) {
-            dismissMenu = { leave() }
-            onDispose {
+                slide.animateTo(0f, tween(120))
                 if (systemSetup.menuBallOpacity != opacity) {
                     systemSetup = systemSetup.copy(menuBallOpacity = opacity)
                     SystemSetup.write(this@GameActivity, systemSetup)
                 }
+                detachMenu()
+                page = 0
+                after()
             }
+        }
+        LaunchedEffect(menuSession) {
+            if (!menuOpen || liveEditor != null) return@LaunchedEffect
+            closing = false
+            page = 0
+            display = systemSetup
+            inputOptions = controlSetup
+            buttons = controls.buttonsVisible
+            mouse = controls.mouseMode
+            opacity = systemSetup.menuBallOpacity
+            slide.snapTo(0f)
+            slide.animateTo(1f, tween(165))
+        }
+        DisposableEffect(Unit) {
+            dismissMenu = { leave() }
+            onDispose { dismissMenu = null }
         }
         fun updateDisplay(next: SystemSetup) {
             display = next.copy(menuBallOpacity = opacity)
@@ -495,17 +530,21 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         GameMenu(
             edition = "Java 版",
-            sections = javaMenuSections,
+            sections = javaMenuSections, hotbarBounds = controls::previewHotbar,
             page = page, select = { page = it }, slide = { slide.value },
-            dismiss = { leave() }, edit = { leave(::editGameLayout) }
+            dismiss = { leave() }, edit = { leave(::editGameLayout) },
         ) {
             when (page) {
-                0 -> JavaOverview(
-                    version, versionOptions.icon, intent.getIntExtra(EXTRA_MEMORY, 0),
-                    ime.shown, { leave { showLog() } }, ::copyLog,
-                    { leave { imeManual = !ime.shown; ime.toggle() } }, { leave(::confirmForceQuit) }
-                )
-                1 -> {
+                0 -> {
+                    JavaOverview(
+                        version, versionOptions.icon, intent.getIntExtra(EXTRA_MEMORY, 0),
+                        ime.shown, { leave { showLog() } }, ::copyLog,
+                        { leave { imeManual = !ime.shown; ime.toggle() } }, { leave(::confirmForceQuit) }
+                    )
+                    GamePluginTools("java")
+                }
+                1 -> GameLinkSidebar { GameLinkActivity.open(this@GameActivity, spec?.playerName, it) }
+                2 -> {
                     MenuGroup("屏幕控件") {
                         MenuToggle("显示屏幕控件", buttons) {
                             controls.toggleVisible()
@@ -515,6 +554,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                         MenuToggle("手势控制", inputOptions.gesture) { updateInput(inputOptions.copy(gesture = it)) }
                         MenuToggle("陀螺仪控制", inputOptions.gyro) { updateInput(inputOptions.copy(gyro = it)) }
                     }
+                    MenuGroup("快捷栏") {
+                        HotbarFields(inputOptions.hotbar, inMenu = true) { updateInput(inputOptions.copy(hotbar = it)) }
+                    }
                     MenuGroup("外接设备") {
                         MenuToggle("手柄输入", pad) {
                             pad = it
@@ -523,7 +565,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                         }
                     }
                 }
-                2 -> {
+                3 -> {
                     MenuGroup("游戏画面") {
                         MenuToggle("优先使用高刷新率", display.javaHighRefresh) {
                             updateDisplay(display.copy(javaHighRefresh = it))
@@ -618,7 +660,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun applyOverlaySetup() {
         if (!this::fab.isInitialized) return
         val show = systemSetup.showMenuBall
-        fab.visibility = if (show) View.VISIBLE else View.GONE
+        fab.visibility = if (show && liveEditor == null) View.VISIBLE else View.GONE
         fab.alpha = systemSetup.menuBallOpacity.coerceIn(SystemSetup.MIN_BALL_OPACITY, SystemSetup.MAX_BALL_OPACITY) / 100f
         val hasStats = systemSetup.showFps || systemSetup.showMemory
         fpsText.visibility = if (systemSetup.showFps) View.VISIBLE else View.GONE
@@ -688,14 +730,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         // 从控件编辑器回来：按新布局生效
         if (this::controls.isInitialized) {
             controls.captureAllowed = hasWindowFocus() && !menuOpen
-            controls.reloadIfChanged()
+            if (liveEditor == null) controls.reloadIfChanged()
             controlSetup = ControlSetup.read(this)
             controls.setup = controlSetup
-            // 恢复进编辑器前藏起来的控件层。
-            if (controlsHiddenForEditor) {
-                controlsHiddenForEditor = false
-                controls.visibility = View.VISIBLE
-            }
         }
         systemSetup = SystemSetup.read(this)
         gameResumed = true
@@ -735,6 +772,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** 返回键 = Esc（打开游戏菜单）；隐藏悬浮球时按返回键打开启动器菜单；游戏未运行时才真正返回。 */
     private fun onBack() {
+        liveEditor?.let { it.back(); return }
         if (menuOpen) { closeMenu(); return }
         if (!systemSetup.showMenuBall && started && !splash.failed) { toggleMenu(); return }
         val t = token
@@ -910,6 +948,17 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             val launcherVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "lab"
             val gameDir = GameLaunch.gameDirectory(gameRoot, profile.id, options).also { it.mkdirs() }
             crashDir = gameDir
+            val optionsFile = File(gameDir, "options.txt")
+            val hotbarOptions = HotbarOptions.read(optionsFile)
+            main.post {
+                controls.hotbarOptions = hotbarOptions
+                controls.onEnterWorld = {
+                    java.util.concurrent.ForkJoinPool.commonPool().execute {
+                        val updated = HotbarOptions.read(optionsFile)
+                        main.post { controls.hotbarOptions = updated }
+                    }
+                }
+            }
             // 正版会话：主进程已经刷新过令牌，这里只按 id 取出（不联网）；
             // 取不到就明确报错——拿离线身份进正版存档会丢东西，比直接失败更糟。
             val account = spec.microsoftAccountId?.let { id ->
@@ -1025,14 +1074,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun lwjglJar(): File {
         val file = File(noBackupFilesDir, "lwjgl3/lwjgl-glfw-classes.jar")
         if (!file.isFile || BundledComponents.sha256(file) !=
-            "1bf89a90cbcc0bb4bd07511afc92e8345ff221d2a7ab1a04f2fcbc1bd09a3ffd") {
+            BundledComponents.LEGACY_LWJGL_SHA256) {
             throw IOException("LWJGL 游戏类库缺失或校验失败。请重新打开启动器完成首次组件准备。")
         }
         return file
     }
 
     /**
-     * 渲染器环境。gl_bridge 按 POJAV_RENDERER 创建 GLES2 / GLES3 上下文，并从 POJAVEXEC_EGL（缺省系统 libEGL）取 EGL；
+     * gl_bridge 和渲染器共用 LIBGL_ES。不要额外设置 POJAV_RENDERER，Sodium 会据此误判启动器。
+     * 从 POJAVEXEC_EGL（缺省系统 libEGL）取 EGL；
      * GL4ES 与 Pojav 的 opengles2 渲染器一致，MobileGlues 需要 ES 3.2 并自带 EGL 层。
      */
     private fun setGraphicsEnvironment(dirs: LaunchDirs, spec: LaunchSpec) {
@@ -1041,7 +1091,6 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             "POJAV_NATIVEDIR" to dirs.nativeDir.path,
             // 26.3 核对 glGetError 的地址：SDL_GL_GetProcAddress 要查 LWJGL 加载的同一份渲染器库。
             "POJAV_GL_LIBRARY" to File(dirs.nativeDir, r.library).path,
-            "POJAV_RENDERER" to if (r.es3) "opengles3" else "opengles2",
             "LIBGL_ES" to if (r.es3) "3" else "2",
             "FORCE_VSYNC" to "false",
             "MESA_GLSL_CACHE_DIR" to dirs.cacheDir.path,
@@ -1129,7 +1178,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun quit() = finishGame { null }
 
+    private var pluginSession: PluginSession? = null
+
     override fun onDestroy() {
+        pluginSession?.close()
         gyro?.stop()
         gamepad?.releaseAll()
         if (this::controls.isInitialized) controls.releaseAll()

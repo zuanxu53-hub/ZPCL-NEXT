@@ -79,6 +79,7 @@ internal fun PclDownloadContent(
     refreshToken: Int,
     modifier: Modifier = Modifier,
     onOpen: (DownloadDetail) -> Unit,
+    rustTarget: Boolean = false,
 ) {
     key(section) {
         PclPageScroll(modifier, topInset = 10.dp, gap = 0.dp, enterToken = section) {
@@ -87,7 +88,7 @@ internal fun PclDownloadContent(
                 1 -> PclStarlingDownload(refreshToken)
                 in 2..6 -> {
                     val category = downloadCategories[section - 2]
-                    PclCommunityDownload(category, refreshToken, state.activeProfile?.version?.takeUnless { it == RustGame.VERSION }) { project, query ->
+                    PclCommunityDownload(category, refreshToken, if (rustTarget) RustGame.VERSION else state.activeProfile?.version?.takeUnless { it == RustGame.VERSION }) { project, query ->
                         onOpen(DownloadDetail.Resource(project, query))
                     }
                 }
@@ -281,7 +282,7 @@ private fun PclCommunityDownload(category: CatalogCategory, refreshToken: Int, a
     var mirror by rememberSaveable(defaultMirror) { mutableStateOf(defaultMirror) }
     var keyword by rememberSaveable { mutableStateOf("") }
     var submittedKeyword by rememberSaveable { mutableStateOf("") }
-    var version by rememberSaveable { mutableStateOf("") }
+    var version by rememberSaveable(category) { mutableStateOf(if (activeVersion == RustGame.VERSION) RustResources.VERSION else "") }
     var versionInput by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(CatalogSort.RELEVANCE) }
     var loader by rememberSaveable { mutableStateOf<CatalogLoader?>(null) }
@@ -298,10 +299,13 @@ private fun PclCommunityDownload(category: CatalogCategory, refreshToken: Int, a
             submittedKeyword
         }
     }
+    val supportsRust = category == CatalogCategory.MOD || category == CatalogCategory.SHADER
+    val rust = supportsRust && version == RustResources.VERSION
     val loaderRelevant = category == CatalogCategory.MOD || category == CatalogCategory.MODPACK
     val targets = platform?.let { listOf(it) } ?: platforms
-    val queries = remember(category, targets, mirror, effectiveKeyword, version, sort, loader, tag) {
-        targets.mapNotNull { target ->
+    val queries = remember(category, targets, mirror, effectiveKeyword, submittedKeyword, version, sort, loader, tag) {
+        if (rust) listOf(CatalogQuery(category, CatalogSource.MODRINTH, submittedKeyword, version, sort) to true)
+        else targets.mapNotNull { target ->
             val cf = target == ResourcePlatform.CURSEFORGE
             val tagId = if (tag.isEmpty()) "" else catalogTags(category, cf).entries.firstOrNull { it.value == tag }?.key
                 ?: return@mapNotNull null          // 该平台没有这个标签：「全部」时跳过它
@@ -319,7 +323,9 @@ private fun PclCommunityDownload(category: CatalogCategory, refreshToken: Int, a
     var offsets by rememberSaveable(queries.map { it.first }) { mutableStateOf(listOf(0)) }
     val offset = offsets.last()
     val result = rememberCatalogLoad(queries, offset, refreshToken, refresh) {
-        if (queries.isEmpty()) CatalogPage(emptyList(), 0, null) else OnlineCatalog.searchMany(queries, offset)
+        if (rust && category == CatalogCategory.MOD) RustResources.mods(queries.first().first, offset)
+        else if (rust) OnlineCatalog.searchMany(listOf(queries.first().first.copy(gameVersion = "") to true), offset)
+        else if (queries.isEmpty()) CatalogPage(emptyList(), 0, null) else OnlineCatalog.searchMany(queries, offset)
     }
     val focus = LocalFocusManager.current
     val submit: () -> Unit = {
@@ -331,8 +337,8 @@ private fun PclCommunityDownload(category: CatalogCategory, refreshToken: Int, a
     val tags = remember(category, targets) {
         (listOf("") + targets.flatMap { catalogTags(category, it == ResourcePlatform.CURSEFORGE).values.drop(1) }).distinct()
     }
-    val versions = remember(activeVersion, version) {
-        (listOf("") + listOfNotNull(activeVersion?.takeIf(plainGameVersion::matches)) + commonGameVersions +
+    val versions = remember(activeVersion, version, supportsRust) {
+        (listOf("") + listOfNotNull(RustResources.VERSION.takeIf { supportsRust }) + listOfNotNull(activeVersion?.takeIf(plainGameVersion::matches)) + commonGameVersions +
             listOf(version, CUSTOM_VERSION)).distinct()
     }
     PclCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp)) {
@@ -347,7 +353,7 @@ private fun PclCommunityDownload(category: CatalogCategory, refreshToken: Int, a
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val sideBySide = maxWidth >= 268.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CatalogFilterPair(sideBySide,
+                if (!rust) CatalogFilterPair(sideBySide,
                     { area -> CatalogChoice("来源", platform, listOf<ResourcePlatform?>(null) + platforms, { it?.label ?: "全部" }, area) {
                         platform = it; if (tag !in tags) tag = ""
                     } },
@@ -359,14 +365,18 @@ private fun PclCommunityDownload(category: CatalogCategory, refreshToken: Int, a
                     { area -> CatalogChoice("版本", version, versions, { it.ifEmpty { "任意" } }, area) {
                         if (it == CUSTOM_VERSION) versionInput = true else version = it
                     } })
-                CatalogFilterPair(sideBySide,
+                if (rust) PclText(if (category == CatalogCategory.MOD)
+                    "Sunrise 模组目录 · 内容模组可直接安装，原生模组下载后还需编译。"
+                    else "Modrinth 光影 ZIP · 下载至 Rust 版，部分光影可能不兼容。",
+                    color = pclPalette.gray2, fontSize = 12)
+                else CatalogFilterPair(sideBySide,
                     { area -> CatalogChoice("加载器", loader.takeIf { loaderRelevant },
                         if (loaderRelevant) listOf(null) + CatalogLoader.entries else listOf(null),
                         { it?.label ?: "任意" }, area) { loader = it } },
                     { area -> CatalogChoice("镜像源", mirror, ResourceMirror.entries, { it.displayLabel() }, area) {
                         mirror = it; refresh++
                     } })
-                val hasCf = ResourcePlatform.CURSEFORGE in targets
+                val hasCf = !rust && ResourcePlatform.CURSEFORGE in targets
                 if (hasCf && loaderRelevant && loader != null && version.isBlank()) {
                     PclText("CurseForge 需要先选择游戏版本才能按加载器筛选，当前 CurseForge 结果未按加载器过滤。",
                         color = pclPalette.gray2, fontSize = 12)
@@ -395,7 +405,23 @@ private fun PclCommunityDownload(category: CatalogCategory, refreshToken: Int, a
                     val q = queries.firstOrNull { it.first.source == project.source }?.first
                         ?: queries.firstOrNull()?.first?.copy(source = project.source)
                         ?: CatalogQuery(category, project.source, effectiveKeyword, version, sort, null, "")
-                    PclCatalogProjectRow(project, category = category) { onProject(project, q) }
+                    PclCatalogProjectRow(project, category = category) {
+                        val mod = page.rustMods[project.id]
+                        if (mod == null) onProject(project, q)
+                        else PclMsgBox.Builder(context).setTitle(mod.file.displayName ?: project.title)
+                            .setMessage(if (mod.native) "下载到 Rust 版？此原生模组只提供源码包，需另行编译，当前版本可能不兼容。"
+                                else "下载内容模组并在 Rust 版中启用？")
+                            .setNegativeButton("取消", null).setPositiveButton("下载") { _, _ ->
+                                runCatching {
+                                    val home = RustGame.home(context)
+                                    check(RustGame.readyMarker(home).isFile) { "请先下载 Minecraft 26.3 · Rust。" }
+                                    FileDownloads.start(context, mod.file, category, home, RustGame.DISPLAY_NAME, mod)
+                                }.onFailure {
+                                    PclMsgBox.Builder(context).setTitle("无法下载").setMessage(it.message.orEmpty())
+                                        .setPositiveButton("确定", null).show()
+                                }
+                            }.show()
+                    }
                 } }
                 page.notice?.let { PclText(it, Modifier.padding(top = 8.dp), color = pclPalette.gray2, fontSize = 12) }
             }

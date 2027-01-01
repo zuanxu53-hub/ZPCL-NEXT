@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -26,12 +27,13 @@ import dev.zpcl.nextlab.controls.*
 import dev.zpcl.nextlab.pcltheme.PclTheme
 import dev.zpcl.nextlab.pcltheme.pclPalette
 import kotlinx.coroutines.*
-import org.json.JSONArray
+import androidx.compose.material3.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
 internal class RustMenuActions(
-    val pending: Boolean,
     val opacity: Int,
     val previewOpacity: (Int) -> Unit,
     val edit: () -> Unit,
@@ -40,14 +42,25 @@ internal class RustMenuActions(
     val restart: () -> Unit,
     val quit: () -> Unit,
     val player: String?,
-    val saved: () -> Unit
+    val preview: (RustLiveSettings) -> Unit,
+    val saved: (useZpcl: Boolean, nativeMenu: Boolean, waiting: Boolean) -> Unit,
+    val multiplayer: (RoomAction) -> Unit,
+    val refreshInput: () -> Unit = {}
 )
 
-internal fun showRustControls(activity: Activity, game: RustMenuActions? = null): ComponentDialog {
+internal fun readRustMenu(activity: Activity): Pair<JSONObject, ControlLayout> {
+    val app = activity.applicationContext
+    return RustControlsStore(RustGame.home(app)).snapshot() to ControlStore.load(app)
+}
+
+internal fun showRustControls(activity: Activity, game: RustMenuActions? = null,
+    prepared: Deferred<Pair<JSONObject, ControlLayout>>? = null): ComponentDialog {
     val dialog = ComponentDialog(activity, android.R.style.Theme_Material_Light_NoActionBar_Fullscreen)
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
     dialog.window?.apply {
         setBackgroundDrawableResource(android.R.color.transparent)
+        // The control server processes commands between game frames. Keep NativeActivity focused.
+        if (game != null) addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setWindowAnimations(0)
     }
@@ -57,11 +70,7 @@ internal fun showRustControls(activity: Activity, game: RustMenuActions? = null)
             PclTheme {
                 val initial by produceState<Pair<JSONObject, ControlLayout>?>(null) {
                     try {
-                        value = withContext(Dispatchers.IO) {
-                            val settings = store.snapshot()
-                            val file = ControlStore.activeFile(activity.applicationContext)
-                            settings to ControlStore.load(activity.applicationContext, file)
-                        }
+                        value = prepared?.await() ?: withContext(Dispatchers.IO) { readRustMenu(activity) }
                     }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
@@ -105,14 +114,24 @@ private fun RustControlsContent(initial: JSONObject, layout: ControlLayout, stor
     val p = pclPalette
     val scope = rememberCoroutineScope()
     val changes = remember { mutableStateMapOf<String, Any>() }
-    var page by remember { mutableIntStateOf(if (game == null) 0 else 5) }
+    var page by remember { mutableIntStateOf(if (game == null || initial.optBoolean(RustZpclLayout.HUB)) 0 else 5) }
     var saving by remember { mutableStateOf(false) }
-    val titles = listOf("键位与画面", "输入与移动", "视角与瞄准", "按键布局", "振动与屏幕", "游戏概览")
+    var scaleStatus by remember { mutableStateOf("手动调整会关闭动态分辨率，仅改变三维世界。") }
+    val titles = listOf("菜单与键位", "输入与移动", "视角与瞄准", "按键布局", "振动与屏幕", "游戏概览")
     val icons = listOf(PclIcons.setupUi, PclIcons.setupGamepad, PclIcons.setupControl,
         PclIcons.setupControlManage, PclIcons.navSetup, PclIcons.navHome)
     fun value(field: String) = changes[field] ?: initial.opt(field)
 
-    val usingZpcl = value(RustZpclLayout.USE) == true
+    val usingZpcl = value(RustZpclLayout.USE) != false
+
+    @Composable fun choice(label: String, checked: Boolean, modifier: Modifier = Modifier, select: () -> Unit) {
+        if (dialog == null) PclRadioBox(label, checked, modifier.padding(vertical = 6.dp)) { select() }
+        else Row(modifier.selectable(checked, role = androidx.compose.ui.semantics.Role.RadioButton,
+            onClick = select).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(checked, onClick = null)
+            Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 
     @Composable fun toggle(field: String, title: String, default: Boolean = false) {
         val checked = value(field) as? Boolean ?: default
@@ -126,14 +145,21 @@ private fun RustControlsContent(initial: JSONObject, layout: ControlLayout, stor
         val scale = if (field == "resolution_scale_percent") 1 else 100
         val current = (((value(field) as? Number)?.toFloat() ?: (100f / scale)) * scale)
             .roundToInt().coerceIn(min, max)
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            PclText(title, Modifier.weight(1f))
-            PclText("$current%", color = p.color2)
-        }
-        PclSlider(current.toFloat(), min.toFloat()..max.toFloat(), 1f, title,
-            Modifier.padding(vertical = 7.dp)) {
+        val range = min.toFloat()..max.toFloat()
+        val change: (Float) -> Unit = {
             changes[field] = if (scale == 1) it.roundToInt() else it.roundToInt() / 100.0
         }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            if (dialog == null) {
+                PclText(title, Modifier.weight(1f))
+                PclText("$current%", color = p.color2)
+            } else {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text("$current%", color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        if (dialog == null) PclSlider(current.toFloat(), range, 1f, title, Modifier.padding(vertical = 7.dp)) { change(it) }
+        else Slider(current.toFloat(), change, Modifier.semantics { contentDescription = title }, valueRange = range)
     }
     @Composable fun group(title: String, body: @Composable ColumnScope.() -> Unit) {
         if (dialog == null) {
@@ -148,99 +174,150 @@ private fun RustControlsContent(initial: JSONObject, layout: ControlLayout, stor
         when (section) {
             0 -> {
                 group("键位方案") {
-                    val zpcl = value(RustZpclLayout.USE) == true
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PclRadioBox("Rust 原生键位", !zpcl) { changes[RustZpclLayout.USE] = false }
-                        PclRadioBox("使用 ZPCL 键位", zpcl) { changes[RustZpclLayout.USE] = true }
+                    choice("ZPCL 键位 · ${layout.name}", usingZpcl, Modifier.fillMaxWidth()) {
+                        changes[RustZpclLayout.USE] = true
                     }
-                    PclText(if (zpcl) "跟随启动器的「${layout.name}」布局。"
-                        else "使用 Rust 原生触控布局，切换时保留原有按键。",
-                        Modifier.padding(top = 8.dp), color = p.gray2, fontSize = 12)
+                    choice("Starling 原生键位", !usingZpcl, Modifier.fillMaxWidth()) {
+                        changes[RustZpclLayout.USE] = false
+                    }
+                }
+                group("菜单样式") {
+                    val native = value(RustZpclLayout.HUB) == true
+                    if (dialog == null) {
+                        choice("ZPCL 菜单", !native, Modifier.fillMaxWidth()) { changes[RustZpclLayout.HUB] = false }
+                        choice("Starling 原生菜单", native, Modifier.fillMaxWidth()) { changes[RustZpclLayout.HUB] = true }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(!native, { changes[RustZpclLayout.HUB] = false },
+                                label = { Text("ZPCL 菜单") }, modifier = Modifier.weight(1f))
+                            FilterChip(native, { changes[RustZpclLayout.HUB] = true },
+                                label = { Text("Starling 原生菜单") }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    val hint = if (native)
+                        "点 H 打开原生菜单，在 Advanced 下方切换菜单或键位。也可按系统返回键。"
+                    else "点悬浮球打开 ZPCL 菜单。"
+                    if (dialog == null) PclText(hint, color = p.gray2, fontSize = 12)
+                    else Text(hint, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 group("画面") {
-                    slider("resolution_scale_percent", "三维渲染分辨率", 50, 100)
+                    slider(RustControlChannel.FIELD, "三维渲染分辨率", 50, 100)
+                    PclText(
+                        if (game == null) "手动设置固定比例后会关闭动态分辨率。" else scaleStatus,
+                        color = p.gray2, fontSize = 12)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (pct in listOf(50,65,75,85,100)) {
                             val selected = ((value("resolution_scale_percent") as? Number)?.toInt() ?: 100) == pct
-                            PclButton("$pct%", Modifier.weight(1f),
+                            if (dialog != null) {
+                                FilterChip(selected, { changes[RustControlChannel.FIELD] = pct },
+                                    label = { Text("$pct%", style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp))
+                            } else PclButton("$pct%", Modifier.weight(1f),
                                 colorState = if (selected) PclColorState.Highlight else PclColorState.Normal,
                                 contentPadding = PaddingValues(0.dp)) { changes["resolution_scale_percent"] = pct }
                         }
                     }
                 }
-                group(if (dialog == null) "虚拟鼠标" else "视角和虚拟鼠标") {
-                    if (dialog != null) slider("sensitivity", "触摸视角灵敏度")
-                    toggle("virtual_mouse_enabled", "显示虚拟鼠标按钮")
-                    toggle("keyboard_button", "显示键盘按钮")
-                    slider("virtual_mouse_sensitivity", "虚拟鼠标速度", 25)
-                    slider("virtual_mouse_pointer_scale", "鼠标指针大小", 50, 200)
-                }
             }
             1 -> {
-                if (!usingZpcl) group("输入设备") {
-                    listOf("auto" to "自动切换", "touch" to "触摸屏", "keyboard_mouse" to "键盘和鼠标",
-                        "controller" to "手柄").forEach { (id, name) ->
-                        PclRadioBox(name, (value("input_selection") ?: "auto") == id,
-                            Modifier.padding(vertical = 5.dp)) { changes["input_selection"] = id }
-                    }
-                }
-                if (!usingZpcl) group("触控方式") {
-                    val mode = value("mode") ?: "crosshair"
-                    val split = value("split_controls") == true
-                    listOf("摇杆与准星", "摇杆与点击交互", "方向键与点击交互", "方向键与准星")
-                        .forEachIndexed { index, name ->
-                            val id = listOf("crosshair","tap","dpad","dpad")[index]
-                            PclRadioBox(name, mode == id && (index < 2 || split == (index == 3)),
-                                Modifier.padding(vertical = 5.dp)) {
-                                changes["mode"] = id
-                                changes["split_controls"] = index == 3
+                if (!usingZpcl) {
+                    group("输入设备") {
+                        listOf("auto" to "自动切换", "touch" to "触摸屏", "keyboard_mouse" to "键盘和鼠标",
+                            "controller" to "手柄").forEach { (id, label) ->
+                            choice(label, (value("input_selection") ?: "auto") == id, Modifier.fillMaxWidth()) {
+                                changes["input_selection"] = id
                             }
                         }
+                    }
+                    group("触控方式") {
+                        val mode = value("mode") ?: "crosshair"
+                        val split = value("split_controls") == true
+                        listOf("摇杆与准星", "摇杆与点击交互", "方向键与点击交互", "方向键与准星")
+                            .forEachIndexed { i, label ->
+                                val id = listOf("crosshair", "tap", "dpad", "dpad")[i]
+                                choice(label, mode == id && (i < 2 || split == (i == 3)), Modifier.fillMaxWidth()) {
+                                    changes["control_style"] = "mcpe"
+                                    changes["mode"] = id
+                                    changes["split_controls"] = i == 3
+                                }
+                            }
+                    }
                 }
                 group("移动") {
-                    if (!usingZpcl) toggle("dynamic_joystick", "动态摇杆", true)
-                    toggle("sprint_with_joystick", "推动摇杆疾跑")
+                    if (!usingZpcl) {
+                        toggle("dynamic_joystick", "动态摇杆", true)
+                        toggle("sprint_with_joystick", "推动摇杆疾跑")
+                    }
                     toggle("toggle_sprint", "点击切换疾跑")
                     toggle("auto_jump", "自动跳跃")
                     toggle("left_handed", "左手模式")
                 }
             }
-            2 -> group("视角和瞄准") {
-                slider("sensitivity", "触摸视角灵敏度")
-                slider("sensitivity_horizontal", "水平灵敏度")
-                slider("sensitivity_vertical", "垂直灵敏度")
-                toggle("invert_y", "反转垂直视角")
-                toggle("attack_button_look", "按住攻击键时滑动视角", true)
-                toggle("gyroscope", "陀螺仪瞄准")
-                slider("gyro_sensitivity", "陀螺仪灵敏度")
+            2 -> {
+                if (usingZpcl) group("ZPCL 按键拖动 · 即时生效") {
+                    slider("next_gain", "拖动灵敏度")
+                    slider("next_horizontal", "水平灵敏度")
+                    slider("next_vertical", "垂直灵敏度")
+                    toggle("next_invert", "反转垂直视角")
+                }
+                group("原生触控与瞄准") {
+                    slider("sensitivity", "触摸视角灵敏度")
+                    slider("sensitivity_horizontal", "水平灵敏度")
+                    slider("sensitivity_vertical", "垂直灵敏度")
+                    toggle("invert_y", "反转垂直视角")
+                    toggle("attack_button_look", "按住攻击键时滑动视角", true)
+                    toggle("gyroscope", "陀螺仪瞄准")
+                    slider("gyro_sensitivity", "陀螺仪灵敏度")
+                }
             }
             3 -> {
-                group("按键布局") {
-                    slider("button_scale", "按键大小", 50, 200)
-                    toggle("swap_jump_sneak", "交换跳跃和潜行")
-                    if (dialog != null) toggle("keyboard_button", "显示键盘按钮")
-                }
-                if (!usingZpcl) group("按键可见性") {
-                    val buttons = value("button_visibility") as? JSONArray
-                    listOf("移动","疾跑","跳跃","潜行","攻击","使用","聊天","暂停","设置","背包",
-                        "调试信息","切换视角","副手","盾牌").forEachIndexed { i, label ->
-                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                            PclText(label, Modifier.padding(bottom = 4.dp))
-                            Row {
-                                listOf("自动","显示","隐藏").forEachIndexed { state, name ->
-                                    PclRadioBox(name, (buttons?.optInt(i, 0) ?: 0) == state,
-                                        Modifier.weight(1f)) {
-                                        changes["button_visibility"] = JSONArray(List(14) { n ->
-                                            if (n == i) state else buttons?.optInt(n, 0) ?: 0
+                if (!usingZpcl) {
+                    group("Starling 原生键位") {
+                        slider("button_scale", "按键大小", 50, 200)
+                        toggle("swap_jump_sneak", "交换跳跃和潜行")
+                        toggle("keyboard_button", "显示键盘按钮")
+                        toggle("virtual_mouse_enabled", "显示虚拟鼠标按钮")
+                        slider("virtual_mouse_sensitivity", "虚拟鼠标速度", 25)
+                        slider("virtual_mouse_pointer_scale", "鼠标指针大小", 50, 200)
+                    }
+                    group("按键可见性") {
+                        val labels = listOf("移动", "疾跑", "跳跃", "潜行", "攻击", "使用", "聊天", "暂停",
+                            "设置", "背包", "调试信息", "切换视角", "副手", "盾牌")
+                        val buttons = value("button_visibility") as? org.json.JSONArray
+                        labels.forEachIndexed { i, label ->
+                            if (dialog == null) PclText(label) else Text(label, style = MaterialTheme.typography.labelLarge)
+                            Row(Modifier.fillMaxWidth()) {
+                                listOf("自动", "显示", "隐藏").forEachIndexed { state, name ->
+                                    choice(name, (buttons?.optInt(i, 0) ?: 0) == state, Modifier.weight(1f)) {
+                                        val current = value("button_visibility") as? org.json.JSONArray
+                                        changes["button_visibility"] = org.json.JSONArray(List(labels.size) { n ->
+                                            if (n == i) state else current?.optInt(n, 0) ?: 0
                                         })
                                     }
                                 }
                             }
                         }
                     }
+                } else group("ZPCL 按键 · 即时生效") {
+                    slider("next_size", "按键大小", 50, 200)
+                    toggle("next_swap", "交换空格和左 Shift（跳跃与潜行）")
+                }
+                if (usingZpcl) group("快捷栏 · 即时生效") {
+                    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+                    var current by remember { mutableStateOf(ControlSetup.read(app)) }
+                    HotbarFields(current.hotbar, inMenu = dialog != null) {
+                        current = current.copy(hotbar = it)
+                        ControlSetup.write(app,current)
+                        game?.refreshInput?.invoke()
+                    }
                 }
             }
             4 -> {
+                group("屏幕 · 即时生效") {
+                    toggle("next_awake", "保持屏幕常亮")
+                    toggle("next_rotation_lock", "锁定当前横屏方向")
+                }
                 group("触感反馈") {
                     toggle("vibrate", "游戏振动", true)
                     toggle("ui_vibrate", "界面振动")
@@ -256,18 +333,10 @@ private fun RustControlsContent(initial: JSONObject, layout: ControlLayout, stor
     if (dialog == null) {
         val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
         val valid = !usingZpcl || RustZpclLayout.hasBinding(layout)
-        val canSave by rememberUpdatedState(valid)
         DisposableEffect(store) {
             onDispose {
-                if (changes.isNotEmpty()) {
-                    runCatching {
-                        val patch = changes.toMap()
-                        if (canSave) store.save(patch) else {
-                            store.save(patch - RustZpclLayout.USE)
-                            Toast.makeText(context, "当前布局没有可用按键，已保留原来的键位。", Toast.LENGTH_LONG).show()
-                        }
-                    }.onFailure { Toast.makeText(context, "保存失败：" + it.message, Toast.LENGTH_LONG).show() }
-                }
+                if (changes.isNotEmpty()) runCatching { store.save(changes.toMap()) }
+                    .onFailure { Toast.makeText(context, "保存失败：" + it.message, Toast.LENGTH_LONG).show() }
             }
         }
         PclPageScroll(modifier) {
@@ -276,21 +345,49 @@ private fun RustControlsContent(initial: JSONObject, layout: ControlLayout, stor
             if (!valid) PclHint("当前布局没有可用按键，请先在键位编辑器中调整。", theme = PclHintTheme.Blue)
             fields(1)
             fields(2)
-            if (!usingZpcl) fields(3)
+            fields(3)
             fields(4)
         }
         return
     }
 
-    val slide = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { slide.animateTo(1f, tween(210)) }
+    val resolution = remember { RustControlChannel.connect(RustGame.home(dialog.context)) }
+    val originalScale = initial.optInt(RustControlChannel.FIELD, 100)
+    val scale = changes[RustControlChannel.FIELD] as? Int
     var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(scale, saving, closing) {
+        if (game == null || saving || closing) return@LaunchedEffect
+        if (scale != null) {
+            scaleStatus = "正在应用 $scale%…"
+            delay(200)
+        }
+        val accepted = withContext(Dispatchers.IO) {
+            if (scale == null) resolution.restore(originalScale) else resolution.apply(scale)
+        }
+        scaleStatus = when {
+            !accepted && resolution.unavailable && scale != null -> "连接尚未就绪，保存后将在游戏就绪时应用。"
+            !accepted -> resolution.failure + "，请重试。"
+            scale == null -> "手动调整会关闭动态分辨率，仅改变三维世界。"
+            else -> "预览 $scale%，保存时核对世界渲染比例。"
+        }
+    }
+    val live = RustLiveSettings.from(initial, changes)
+    var committed by remember { mutableStateOf(false) }
+    LaunchedEffect(live) { game?.preview?.invoke(live) }
+    DisposableEffect(game) {
+        onDispose { if (!committed) game?.preview?.invoke(RustLiveSettings.from(initial)) }
+    }
+    val slide = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { slide.animateTo(1f, tween(165)) }
     var discard by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun close(action: () -> Unit = {}) {
         if (closing) return
         closing = true
         scope.launch {
-            slide.animateTo(0f, tween(140))
+            if (!committed && !withContext(Dispatchers.IO) { resolution.restore(originalScale) }) {
+                Toast.makeText(dialog.context, "未能恢复分辨率，请在游戏加载完成后重试。", Toast.LENGTH_LONG).show()
+            }
+            slide.animateTo(0f, tween(120))
             if (dialog.isShowing) {
                 dialog.dismiss()
                 action()
@@ -305,37 +402,45 @@ private fun RustControlsContent(initial: JSONObject, layout: ControlLayout, stor
         if (discard != null) discard = null else leave()
     }
 
-    val order = listOf(5, 0, 1, 2, 3, 4)
+    val order = listOf(5, 6, 0, 1, 2, 3, 4)
     GameMenu(
-        edition = if (usingZpcl) "Rust · ZPCL 键位" else "Rust · 原生键位",
-        sections = order.map { SideEntry(titles[it], icons[it]) },
+        edition = "Rust 版",
+        sections = order.map { if (it == 6) gameLinkEntry else SideEntry(titles[it], icons[it]) },
         page = order.indexOf(page), select = { page = order[it] },
         slide = { slide.value }, dismiss = { leave() }, edit = { game?.let { leave(it.edit) } },
         footer = {
             if (changes.isNotEmpty() || discard != null) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .background(p.color2.copy(alpha = 0.05f)).padding(8.dp),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val pendingExit = discard
                 if (pendingExit != null) {
-                    PclText("修改未保存", Modifier.weight(1f), fontSize = 12)
-                    PclButton("继续编辑") { discard = null }
-                    PclButton("放弃") { close(pendingExit) }
+                    Text("修改未保存", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { discard = null }) { Text("继续编辑") }
+                    TextButton(onClick = { close(pendingExit) }) { Text("放弃") }
                 } else {
-                    PclText(if (saving) "正在保存…" else "${changes.size} 项未保存", Modifier.weight(1f), color = p.gray2, fontSize = 12)
-                    PclButton("撤销", enabled = !saving) { changes.clear() }
-                    PclButton("保存", enabled = !saving, colorState = PclColorState.Highlight) {
+                    val nativeChange = changes.keys.any { it !in RustLiveSettings.keys && it != RustControlChannel.FIELD }
+                    Text(if (saving) "正在保存…" else if (nativeChange) "保存后立即应用" else if (scale != null) "保存时校验比例" else "已预览，保存后保留", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { changes.clear() }, enabled = !saving) { Text("撤销") }
+                    Button(enabled = !saving && (!usingZpcl || RustZpclLayout.hasBinding(layout)), onClick = {
                         val patch = changes.toMap()
                         saving = true
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) {
-                                    check(!usingZpcl || RustZpclLayout.hasBinding(layout)) {
-                                        "当前布局没有可用按键，请先在键位编辑器中调整。"
-                                    }
-                                    store.save(patch)
+                                val waiting = withContext(Dispatchers.IO) {
+                                    if (game != null) {
+                                        try {
+                                            store.saveInGame(patch, resolution)
+                                        } catch (e: IllegalStateException) {
+                                            if (scale == null || resolution.failure.isEmpty()) throw e
+                                            delay(400)
+                                            store.saveInGame(patch, resolution)
+                                        }
+                                    } else { store.save(patch); false }
                                 }
+                                committed = true
+                                game?.preview?.invoke(RustLiveSettings.from(initial, patch))
                                 close {
-                                    if (game != null) game.saved()
+                                    if (game != null) game.saved(usingZpcl, (patch[RustZpclLayout.HUB] ?: initial.opt(RustZpclLayout.HUB)) == true, waiting)
                                     else Toast.makeText(dialog.context, "已保存，下次启动游戏时生效", Toast.LENGTH_SHORT).show()
                                 }
                             } catch (e: CancellationException) { throw e }
@@ -344,24 +449,17 @@ private fun RustControlsContent(initial: JSONObject, layout: ControlLayout, stor
                                 Toast.makeText(dialog.context, "保存失败：${e.message}", Toast.LENGTH_LONG).show()
                             }
                         }
-                    }
+                    }) { Text("保存") }
                 }
             }
         }
     ) {
-        if (usingZpcl && (page == 1 || page == 3)) {
-            group("当前使用 ZPCL 键位") {
-                PclText("输入方式、摇杆和按键可见性由 ZPCL 布局控制。切回 Rust 原生键位后可在这里设置。")
-                PclTextAction("切换到 Rust 原生键位", Modifier.padding(top = 8.dp)) {
-                    changes[RustZpclLayout.USE] = false
-                }
-            }
-        }
         when (page) {
+            6 -> if (game != null) GameLinkSidebar(game.multiplayer)
             5 -> if (game != null) {
                 game.player?.let { player ->
                     Row(Modifier.fillMaxWidth()
-                        .background(Color.White, RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest, MaterialTheme.shapes.large)
                         .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         val face by produceState<android.graphics.Bitmap?>(null, player) {
                             value = withContext(Dispatchers.IO) {
@@ -378,14 +476,15 @@ private fun RustControlsContent(initial: JSONObject, layout: ControlLayout, stor
                         if (head == null) PclFittedIcon(PclIcons.personFill, p.color2, maxWidth = 22f)
                         else Image(head.asImageBitmap(), "当前皮肤头像", Modifier.size(34.dp).clip(RoundedCornerShape(5.dp)))
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            PclText(player.substringAfter(" · "), color = p.color1, bold = true, fontSize = 15)
-                            PclText(player.substringBefore(" · ") + "账号", color = p.gray2, fontSize = 12)
+                            Text(player.substringAfter(" · "), style = MaterialTheme.typography.titleMedium)
+                            Text(player.substringBefore(" · ") + "账号", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
                 MenuLogs({ leave(game.log) }, game.copy)
+                GamePluginTools("rust")
                 MenuGroup {
-                    MenuAction(if (game.pending) "重启并应用设置" else "重新启动游戏",
+                    MenuAction("重新启动游戏",
                         PclIcons.restartAlt) { leave(game.restart) }
                     MenuAction("强制退出", PclIcons.loginExit, danger = true) { leave(game.quit) }
                 }

@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -148,6 +150,9 @@ internal fun PclListItem(
     interactionSource: MutableInteractionSource? = null,
     /** false 时本项按下不自己缩放（外层整体缩放时用）。 */
     scaleOnPress: Boolean = true,
+    strikeTitle: Boolean = false,
+    actionSize: Dp = 25.dp,
+    onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val p = pclPalette
@@ -163,13 +168,16 @@ internal fun PclListItem(
     val edge by animateColorAsState(if (active) p.color6 else Color.Transparent, tween(if (active) 60 else 0), label = "pclItemEdge")
     val scale by animateFloatAsState(if (pressed && scaleOnPress) 0.98f else 1f, tween(if (pressed) 108 else 540), label = "pclItemScale")
     val shape = RoundedCornerShape(6.dp)
-    val reserve = maxOf(4, 5 + buttons.size * 25).dp
+    val reserve = maxOf(4, 5 + buttons.size * actionSize.value.toInt()).dp
 
     Box(
         modifier.heightIn(min = height).graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape).background(back).border(pclHairline(), edge, shape)
-            .clickable(enabled = enabled && onClick != null, role = if (radio) Role.RadioButton else Role.Button,
-                interactionSource = interaction, indication = null) { onClick?.invoke() },
+            .then(if (onLongClick != null) Modifier.semantics { selected = checked }.combinedClickable(
+                enabled = enabled, role = Role.Checkbox, interactionSource = interaction, indication = null,
+                onLongClick = onLongClick, onClick = { onClick?.invoke() }
+            ) else Modifier.clickable(enabled = enabled && onClick != null, role = if (radio) Role.RadioButton else Role.Button,
+                interactionSource = interaction, indication = null) { onClick?.invoke() }),
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(if (radio) 6.dp else 2.dp).height(height), contentAlignment = Alignment.CenterStart) {
@@ -187,7 +195,7 @@ internal fun PclListItem(
                 }
             }
             if (logoContent != null) {
-                Box(Modifier.width(38.dp).height(height).padding(start = 4.dp, top = 5.dp, end = 4.dp, bottom = 5.dp),
+                Box(Modifier.width(38.dp).height(height).padding(horizontal = if (onLongClick != null) 2.dp else 4.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center) { logoContent() }
             } else if (logo != null) {
                 Box(Modifier.width(38.dp).height(height).padding(start = 8.dp, top = 8.dp, end = 6.dp, bottom = 8.dp),
@@ -197,14 +205,15 @@ internal fun PclListItem(
                 }
             }
             Column(Modifier.weight(1f).padding(start = 4.dp, end = reserve, bottom = 2.dp), verticalArrangement = Arrangement.Center) {
-                Text(title, style = PclTextStyle.base(p).copy(color = content, fontSize = PclDimens.listItemFontSize.sp,
+                Text(title, textDecoration = if (strikeTitle) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                    style = PclTextStyle.base(p).copy(color = if (strikeTitle && !isChecked) p.gray2 else content, fontSize = PclDimens.listItemFontSize.sp,
                     fontWeight = FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!info.isNullOrEmpty()) Text(info, style = PclTextStyle.base(p).copy(
                     color = if (enabled) p.gray2 else p.gray5, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (buttons.isNotEmpty()) Row(Modifier.align(Alignment.CenterEnd).padding(end = 5.dp)) {
-            buttons.forEach { PclIconButton(it.logo, it.tooltip, enabled = enabled, onClick = it.onClick) }
+            buttons.forEach { PclIconButton(it.logo, it.tooltip, enabled = enabled, size = actionSize, onClick = it.onClick) }
         }
     }
 }
